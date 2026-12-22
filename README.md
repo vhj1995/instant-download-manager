@@ -35,5 +35,10 @@ npm.cmd run tauri build
 ## Browser Extension Setup
 See [browser-extension/README.md](browser-extension/README.md) to load the unpacked Manifest V3 extension in Chrome or Edge and pair it with the token in **Settings → Browser & Extras**.
 
+## Automated GitHub Builds
+This repo includes [`.github/workflows/build.yml`](.github/workflows/build.yml):
+- **Every push to `main`/`master` (or manual run):** Automatically builds on `windows-latest` and uploads downloadable **Actions Artifacts** (portable `.zip` with `portable.flag`, NSIS setup `.exe`, `.msi` installer, and `browser-extension.zip`) retained for 30 days—no manual release needed.
+- **Version tags (e.g., `git tag v0.3.0 && git push --tags`):** Automatically publishes a permanent GitHub Release with all four files and auto-generated notes.
+
 ## License
 Licensed under the [MIT License](LICENSE).
