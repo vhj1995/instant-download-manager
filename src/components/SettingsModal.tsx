@@ -1,0 +1,519 @@
+import { useEffect, useState } from "react";
+import {
+  Check,
+  Copy,
+  Database,
+  FolderOpen,
+  Gauge,
+  Globe,
+  Moon,
+  Palette,
+  RefreshCw,
+  SlidersHorizontal,
+  Sun,
+  X,
+} from "lucide-react";
+import type {
+  AppInfo,
+  AppSettingsMap,
+  BridgeConfig,
+  VibrancyMode,
+} from "../types";
+import { api } from "../services/api";
+
+interface SettingsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  settings: AppSettingsMap;
+  appInfo: AppInfo | null;
+  onSaveSettings: (updates: AppSettingsMap) => Promise<void>;
+}
+
+type TabId = "general" | "speed" | "appearance" | "browser" | "storage";
+
+const TABS: { id: TabId; label: string; icon: typeof SlidersHorizontal }[] = [
+  { id: "general", label: "General", icon: SlidersHorizontal },
+  { id: "speed", label: "Connections & Speed", icon: Gauge },
+  { id: "appearance", label: "Appearance", icon: Palette },
+  { id: "browser", label: "Browser & Extras", icon: Globe },
+  { id: "storage", label: "Storage & DB", icon: Database },
+];
+
+export function SettingsModal({
+  isOpen,
+  onClose,
+  settings,
+  appInfo,
+  onSaveSettings,
+}: SettingsModalProps) {
+  const [tab, setTab] = useState<TabId>("general");
+  const [draft, setDraft] = useState<AppSettingsMap>(settings);
+  const [bridge, setBridge] = useState<BridgeConfig | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setDraft({ ...settings });
+      api.getBridgeConfig().then(setBridge).catch(() => {});
+    }
+  }, [isOpen, settings]);
+
+  if (!isOpen) return null;
+
+  const setVal = (key: string, value: string) =>
+    setDraft((prev) => ({ ...prev, [key]: value }));
+
+  const speedLimitMb =
+    Math.round((Number(draft.global_speed_limit_bps || 5242880) / (1024 * 1024)) * 10) /
+    10;
+  const defaultConnections = Math.max(
+    1,
+    Math.min(16, Number(draft.default_connections || 8))
+  );
+  const currentTheme = (draft.theme === "light" ? "light" : "dark") as
+    | "light"
+    | "dark";
+  const currentVibrancy = (draft.vibrancy_mode || "mica") as VibrancyMode;
+
+  const handleBrowse = async () => {
+    const picked = await api.pickFolder(draft.default_save_path);
+    if (picked) setVal("default_save_path", picked);
+  };
+
+  const handleCopyToken = async () => {
+    if (!bridge?.token) return;
+    await navigator.clipboard.writeText(bridge.token).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  const handleRegenerateToken = async () => {
+    const next = await api.regenerateBridgeToken();
+    setBridge(next);
+    setVal("bridge_token", next.token);
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await onSaveSettings(draft);
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-md animate-fade-in"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div className="glass-panel-strong flex h-[520px] w-full max-w-[680px] flex-col overflow-hidden rounded-3xl animate-modal-in">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-[var(--glass-border)] px-5 py-3.5">
+          <div>
+            <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
+              Settings
+            </h2>
+            <p className="text-[11.5px] text-[var(--text-muted)]">
+              Instant Download Manager Free · v{appInfo?.version ?? "0.3.0"}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-8 w-8 items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--glass-bg-hover)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex min-h-0 flex-1">
+          {/* Left Tab Rail */}
+          <nav className="flex w-[192px] shrink-0 flex-col gap-1 border-r border-[var(--glass-border)] p-3">
+            {TABS.map(({ id, label, icon: Icon }) => {
+              const active = tab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setTab(id)}
+                  className={`flex items-center gap-2 rounded-xl px-3 py-2 text-left text-[12.5px] font-medium transition ${
+                    active
+                      ? "sidebar-active text-[var(--text-primary)]"
+                      : "text-[var(--text-secondary)] hover:bg-[var(--glass-bg-hover)]"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-300" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right Tab Content */}
+          <div className="glass-scroll flex-1 overflow-y-auto p-5">
+            {tab === "general" && (
+              <div className="flex flex-col gap-4">
+                <div>
+                  <label className="mb-1.5 block text-[12px] font-medium text-[var(--text-secondary)]">
+                    Default Download Folder
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={draft.default_save_path ?? ""}
+                      onChange={(e) => setVal("default_save_path", e.target.value)}
+                      className="glass-input flex-1 rounded-xl px-3 py-2 font-mono text-[12px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleBrowse}
+                      className="glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-medium text-[var(--text-primary)]"
+                    >
+                      <FolderOpen className="h-3.5 w-3.5 text-sky-500 dark:text-sky-300" />
+                      Browse
+                    </button>
+                  </div>
+                </div>
+
+                <ToggleRow
+                  label="Auto-start newly added downloads"
+                  description="Start downloading right away instead of waiting in queue."
+                  checked={draft.auto_start_downloads !== "false"}
+                  onChange={(v) => setVal("auto_start_downloads", String(v))}
+                />
+                <ToggleRow
+                  label="Show expandable segment details"
+                  description="Allow inspecting individual byte ranges and chunk speeds."
+                  checked={draft.show_segment_details !== "false"}
+                  onChange={(v) => setVal("show_segment_details", String(v))}
+                />
+                <ToggleRow
+                  label="Clipboard URL monitor"
+                  description="Detect copied direct download links and offer a glass toast prompt."
+                  checked={draft.clipboard_monitor_enabled !== "false"}
+                  onChange={(v) => setVal("clipboard_monitor_enabled", String(v))}
+                />
+                <ToggleRow
+                  label="Minimize to system tray on close"
+                  description="Keep downloads running cleanly in the Windows notification area."
+                  checked={draft.minimize_to_tray !== "false"}
+                  onChange={(v) => setVal("minimize_to_tray", String(v))}
+                />
+              </div>
+            )}
+
+            {tab === "speed" && (
+              <div className="flex flex-col gap-5">
+                <div className="rounded-2xl bg-black/[0.035] p-4 ring-1 ring-inset ring-[var(--glass-border)] dark:bg-white/[0.035]">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+                        Default Connections per File
+                      </div>
+                      <p className="text-[11.5px] text-[var(--text-muted)]">
+                        Splits supported HTTP downloads across 1–16 parallel Range streams.
+                      </p>
+                    </div>
+                    <span className="tabular-nums rounded-xl bg-sky-500/20 px-2.5 py-1 text-[13px] font-semibold text-sky-700 dark:text-sky-200">
+                      {defaultConnections}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={16}
+                    value={defaultConnections}
+                    onChange={(e) => setVal("default_connections", e.target.value)}
+                    className="glass-range mt-3 w-full"
+                  />
+                  <div className="mt-1 flex justify-between text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                    <span>1 (single)</span>
+                    <span>4</span>
+                    <span>8 (recommended)</span>
+                    <span>16 (max)</span>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-black/[0.035] p-4 ring-1 ring-inset ring-[var(--glass-border)] dark:bg-white/[0.035]">
+                  <ToggleRow
+                    label="Enable Global Speed Limit"
+                    description="Cap combined bandwidth across all active HTTP downloads."
+                    checked={draft.global_speed_limit_enabled === "true"}
+                    onChange={(v) =>
+                      setVal("global_speed_limit_enabled", String(v))
+                    }
+                  />
+                  <div className="mt-3 flex items-center gap-3">
+                    <input
+                      type="number"
+                      min={0.5}
+                      max={1000}
+                      step={0.5}
+                      value={speedLimitMb}
+                      onChange={(e) => {
+                        const mb = Math.max(0.5, Number(e.target.value) || 0.5);
+                        setVal(
+                          "global_speed_limit_bps",
+                          String(Math.round(mb * 1024 * 1024))
+                        );
+                      }}
+                      className="glass-input w-28 rounded-xl px-3 py-2 text-[13px] font-semibold tabular-nums"
+                    />
+                    <span className="text-[12.5px] text-[var(--text-secondary)]">
+                      MB/s maximum combined speed
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tab === "appearance" && (
+              <div className="flex flex-col gap-5">
+                <div>
+                  <label className="mb-2 block text-[12.5px] font-semibold text-[var(--text-primary)]">
+                    Color Mode
+                  </label>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {(["light", "dark"] as const).map((m) => {
+                      const active = currentTheme === m;
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setVal("theme", m)}
+                          className={`flex items-center gap-2.5 rounded-2xl border p-3 text-left transition ${
+                            active
+                              ? "sidebar-active text-[var(--text-primary)]"
+                              : "glass-pill text-[var(--text-secondary)]"
+                          }`}
+                        >
+                          {m === "dark" ? (
+                            <Moon className="h-4 w-4 text-indigo-400" />
+                          ) : (
+                            <Sun className="h-4 w-4 text-amber-500" />
+                          )}
+                          <div>
+                            <div className="text-[12.5px] font-semibold capitalize">
+                              {m} Glass
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              {m === "dark"
+                                ? "Deep translucent slate"
+                                : "Airy frosted alabaster"}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-[12.5px] font-semibold text-[var(--text-primary)]">
+                    Windows 11 Vibrancy Backdrop
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: "mica", title: "Mica", desc: "Win 11 native" },
+                        { id: "acrylic", title: "Acrylic", desc: "Deep blur" },
+                        { id: "none", title: "Solid Glass", desc: "Mesh only" },
+                      ] as const
+                    ).map((opt) => {
+                      const active = currentVibrancy === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setVal("vibrancy_mode", opt.id)}
+                          className={`rounded-2xl border p-3 text-left transition ${
+                            active
+                              ? "sidebar-active text-[var(--text-primary)]"
+                              : "glass-pill text-[var(--text-secondary)]"
+                          }`}
+                        >
+                          <div className="text-[12.5px] font-semibold">
+                            {opt.title}
+                          </div>
+                          <div className="text-[10.5px] text-[var(--text-muted)]">
+                            {opt.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tab === "browser" && (
+              <div className="flex flex-col gap-4">
+                <div className="rounded-2xl bg-black/[0.035] p-4 ring-1 ring-inset ring-[var(--glass-border)] dark:bg-white/[0.035]">
+                  <ToggleRow
+                    label="Enable Chrome/Edge Extension Bridge"
+                    description={`Listens strictly on 127.0.0.1:${bridge?.port ?? 45721} with token auth.`}
+                    checked={draft.bridge_enabled !== "false"}
+                    onChange={(v) => setVal("bridge_enabled", String(v))}
+                  />
+
+                  <div className="mt-3">
+                    <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-muted)]">
+                      Shared Token (paste into the extension popup)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        readOnly
+                        value={bridge?.token ?? ""}
+                        className="glass-input flex-1 rounded-xl px-3 py-2 font-mono text-[11.5px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleCopyToken}
+                        title="Copy token"
+                        className="glass-pill inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-2 text-[12px] font-medium"
+                      >
+                        {copied ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>{copied ? "Copied" : "Copy"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRegenerateToken}
+                        title="Generate new shared token"
+                        className="glass-pill flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)]"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-black/[0.035] p-4 ring-1 ring-inset ring-[var(--glass-border)] dark:bg-white/[0.035]">
+                  <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+                    Video Downloader (`yt-dlp`) Status
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-2 text-[12px]">
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        appInfo?.ytdlp_path ? "bg-emerald-400" : "bg-amber-400"
+                      }`}
+                    />
+                    <span className="font-mono text-[11.5px] text-[var(--text-secondary)]">
+                      {appInfo?.ytdlp_path
+                        ? appInfo.ytdlp_path
+                        : "Not detected — place yt-dlp.exe next to the app or add to PATH"}
+                    </span>
+                  </div>
+                </div>
+
+                <p className="px-1 text-[11.5px] leading-relaxed text-[var(--text-muted)]">
+                  Load the <code className="rounded bg-black/10 px-1 py-0.5 font-mono text-[11px] dark:bg-white/10">browser-extension</code> folder as an unpacked extension in Chrome or Edge, then paste the shared token above into its popup.
+                </p>
+              </div>
+            )}
+
+            {tab === "storage" && (
+              <div className="flex flex-col gap-3">
+                <div className="rounded-2xl bg-black/[0.035] p-4 ring-1 ring-inset ring-[var(--glass-border)] dark:bg-white/[0.035]">
+                  <div className="text-[12px] font-medium text-[var(--text-muted)]">
+                    SQLite Database Path
+                  </div>
+                  <div className="mt-1 break-all font-mono text-[12px] text-[var(--text-primary)]">
+                    {appInfo?.db_path ?? "—"}
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 font-semibold text-sky-700 dark:text-sky-300">
+                      {appInfo?.portable_mode ? "Portable Mode Active" : "AppData Mode"}
+                    </span>
+                    <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                      Tables: downloads · queues · settings
+                    </span>
+                  </div>
+                </div>
+
+                <p className="px-1 text-[11.5px] leading-relaxed text-[var(--text-muted)]">
+                  To run <strong>Instant Download Manager Free</strong> in portable mode, place an empty{" "}
+                  <code className="rounded bg-black/10 px-1 py-0.5 font-mono text-[11px] dark:bg-white/10">
+                    portable.flag
+                  </code>{" "}
+                  file next to the executable. SQLite data will automatically be stored in a local{" "}
+                  <code className="rounded bg-black/10 px-1 py-0.5 font-mono text-[11px] dark:bg-white/10">
+                    data/
+                  </code>{" "}
+                  folder beside the app.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-end gap-2 border-t border-[var(--glass-border)] px-5 py-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="glass-pill rounded-xl px-3.5 py-2 text-[12.5px] font-medium text-[var(--text-secondary)]"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            className="glass-btn-primary rounded-xl px-4 py-2 text-[12.5px] font-semibold disabled:opacity-60"
+          >
+            {saving ? "Saving…" : "Save Changes"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ToggleRow({
+  label,
+  description,
+  checked,
+  onChange,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div>
+        <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+          {label}
+        </div>
+        <div className="text-[11px] text-[var(--text-muted)]">{description}</div>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+          checked
+            ? "bg-gradient-to-r from-sky-400 to-indigo-500 shadow-[0_0_12px_rgba(56,189,248,0.4)]"
+            : "bg-slate-400/35 dark:bg-white/15"
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
+            checked ? "left-[22px]" : "left-0.5"
+          }`}
+        />
+      </button>
+    </div>
+  );
+}

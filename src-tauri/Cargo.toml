@@ -1,0 +1,31 @@
+[package]
+name = "instant-download-manager-free"
+version = "0.3.0"
+license = "MIT"
+description = "Instant Download Manager Free — Fast, lightweight Windows download manager"
+authors = ["Instant Download Manager Free"]
+edition = "2021"
+
+[lib]
+name = "instant_download_manager_free_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-clipboard-manager = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+window-vibrancy = "0.6"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time", "net", "process"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "gzip", "deflate", "brotli"] }
+futures-util = "0.3"
+url = "2"
+librqbit = { version = "9.1", default-features = false, features = ["rust-tls"] }

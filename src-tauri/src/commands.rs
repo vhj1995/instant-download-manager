@@ -1,0 +1,446 @@
+use crate::bridge;
+use crate::db::Database;
+use crate::engine::DownloadManager;
+use crate::models::{
+    AppInfo, BridgeConfig, CreateDownloadInput, CreateTorrentInput, DownloadItem, DownloadQueue,
+    StartVideoDownloadInput, TorrentInspectResult, TorrentPeerStats, VideoMetadata,
+};
+use crate::torrent::TorrentManager;
+use crate::tray::TrayState;
+use crate::video::VideoManager;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, OnceLock};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+
+static VIBRANCY_SAFE: OnceLock<bool> = OnceLock::new();
+static LAST_VIBRANCY: OnceLock<Mutex<Option<(String, bool)>>> = OnceLock::new();
+
+/// Detects virtualized / software display adapters (e.g. VirtualBox WDDM, VMware, Basic Display)
+/// where calling Win11 Mica/Acrylic DWM attributes on a transparent WebView2 window can freeze
+/// `dwm.exe` or hang/BSOD the display driver during window hide/close.
+pub fn is_vibrancy_supported() -> bool {
+    *VIBRANCY_SAFE.get_or_init(|| {
+        #[cfg(not(target_os = "windows"))]
+        {
+            return false;
+        }
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            use std::process::Command;
+
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let output = Command::new("reg")
+                .args([
+                    "query",
+                    r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}",
+                    "/s",
+                    "/v",
+                    "DriverDesc",
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+
+            if let Ok(out) = output {
+                let text = String::from_utf8_lossy(&out.stdout).to_lowercase();
+                let unsafe_keywords = [
+                    "virtualbox",
+                    "vbox",
+                    "vmware",
+                    "qemu",
+                    "red hat",
+                    "virtio",
+                    "basic display",
+                    "microsoft remote display",
+                    "hyper-v video",
+                    "parallels",
+                    "swiftshader",
+                    "llvmpipe",
+                ];
+                if unsafe_keywords.iter().any(|kw| text.contains(kw)) {
+                    return false;
+                }
+            }
+            true
+        }
+    })
+}
+
+#[cfg(target_os = "windows")]
+pub fn apply_window_vibrancy(window: &WebviewWindow, mode: &str, is_dark: bool) -> bool {
+    use window_vibrancy::{apply_acrylic, apply_mica, clear_acrylic, clear_mica};
+
+    // Never touch DWM backdrop attributes on virtual/software GPUs
+    if !is_vibrancy_supported() {
+        return false;
+    }
+
+    // Deduplicate redundant calls so we never spam DwmSetWindowAttribute during startup/close
+    let state = LAST_VIBRANCY.get_or_init(|| Mutex::new(None));
+    {
+        let mut last = state.lock().unwrap();
+        let next = (mode.to_string(), is_dark);
+        if last.as_ref() == Some(&next) {
+            return true;
+        }
+        *last = Some(next);
+    }
+
+    match mode {
+        "mica" => {
+            let _ = clear_acrylic(window);
+            if apply_mica(window, Some(is_dark)).is_ok() {
+                true
+            } else {
+                let tint = if is_dark {
+                    Some((16, 18, 28, 130))
+                } else {
+                    Some((244, 247, 255, 145))
+                };
+                apply_acrylic(window, tint).is_ok()
+            }
+        }
+        "acrylic" => {
+            let _ = clear_mica(window);
+            let tint = if is_dark {
+                Some((14, 17, 27, 135))
+            } else {
+                Some((242, 246, 255, 150))
+            };
+            apply_acrylic(window, tint).is_ok()
+        }
+        _ => {
+            let _ = clear_mica(window);
+            let _ = clear_acrylic(window);
+            true
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn apply_window_vibrancy(_window: &WebviewWindow, _mode: &str, _is_dark: bool) -> bool {
+    false
+}
+
+#[tauri::command]
+pub fn get_app_info(
+    app: AppHandle,
+    db: State<'_, Arc<Database>>,
+    video: State<'_, Arc<VideoManager>>,
+) -> Result<AppInfo, String> {
+    let default_downloads_dir = app
+        .path()
+        .download_dir()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|_| "C:\\Downloads".to_string());
+
+    let bridge_cfg = bridge::ensure_bridge_config(db.inner());
+
+    Ok(AppInfo {
+        name: "Instant Download Manager Free".to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        db_path: db.path.to_string_lossy().to_string(),
+        portable_mode: db.portable,
+        default_downloads_dir,
+        phase: 3,
+        vibrancy_supported: is_vibrancy_supported(),
+        ytdlp_path: video.resolve_ytdlp_path(),
+        bridge_port: bridge_cfg.port,
+    })
+}
+
+#[tauri::command]
+pub fn list_downloads(db: State<'_, Arc<Database>>) -> Result<Vec<DownloadItem>, String> {
+    db.list_downloads().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn create_download(
+    db: State<'_, Arc<Database>>,
+    manager: State<'_, Arc<DownloadManager>>,
+    input: CreateDownloadInput,
+) -> Result<DownloadItem, String> {
+    if input.url.trim().is_empty() {
+        return Err("Download URL cannot be empty.".to_string());
+    }
+    if input.filename.trim().is_empty() {
+        return Err("Filename cannot be empty.".to_string());
+    }
+
+    let start_now = input.start_immediately;
+    let item = db.create_download(input).map_err(|e| e.to_string())?;
+
+    if start_now {
+        let _ = manager.start_download(item.id.clone()).await;
+    }
+
+    db.get_download(&item.id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Download record missing after creation.".to_string())
+}
+
+#[tauri::command]
+pub async fn start_download(
+    db: State<'_, Arc<Database>>,
+    manager: State<'_, Arc<DownloadManager>>,
+    video: State<'_, Arc<VideoManager>>,
+    torrent: State<'_, Arc<TorrentManager>>,
+    id: String,
+) -> Result<Option<DownloadItem>, String> {
+    let existing = db.get_download(&id).map_err(|e| e.to_string())?;
+    if let Some(item) = existing {
+        if item.category == "torrents" || item.url.to_lowercase().starts_with("magnet:") {
+            torrent.start_or_resume_torrent(&id).await?;
+        } else if is_video_item(&item) {
+            video.resume_video_download(&id).await?;
+        } else {
+            manager.start_download(id.clone()).await?;
+        }
+    }
+    db.get_download(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn pause_download(
+    db: State<'_, Arc<Database>>,
+    manager: State<'_, Arc<DownloadManager>>,
+    video: State<'_, Arc<VideoManager>>,
+    torrent: State<'_, Arc<TorrentManager>>,
+    id: String,
+) -> Result<Option<DownloadItem>, String> {
+    if video.is_active(&id).await {
+        video.pause(&id).await;
+    } else if torrent.is_active(&id).await {
+        torrent.pause(&id).await;
+    } else {
+        manager.pause_download(&id).await?;
+    }
+    db.get_download(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn update_download_speed_limit(
+    db: State<'_, Arc<Database>>,
+    manager: State<'_, Arc<DownloadManager>>,
+    id: String,
+    speed_limit_bps: u64,
+) -> Result<(), String> {
+    db.update_download_speed_limit(&id, speed_limit_bps)
+        .map_err(|e| e.to_string())?;
+    manager.sync_per_download_limit(&id, speed_limit_bps).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_all_downloads_status(
+    db: State<'_, Arc<Database>>,
+    manager: State<'_, Arc<DownloadManager>>,
+    video: State<'_, Arc<VideoManager>>,
+    torrent: State<'_, Arc<TorrentManager>>,
+    action: String,
+) -> Result<Vec<DownloadItem>, String> {
+    if action == "pause" {
+        manager.pause_all().await;
+        video.shutdown_all().await;
+        if let Ok(items) = db.list_downloads() {
+            for item in items {
+                if item.category == "torrents" && torrent.is_active(&item.id).await {
+                    torrent.pause(&item.id).await;
+                }
+            }
+        }
+    } else {
+        let items = db.list_downloads().map_err(|e| e.to_string())?;
+        for item in items {
+            if item.status == "paused" || item.status == "queued" || item.status == "error" {
+                if item.category == "torrents" {
+                    let _ = torrent.start_or_resume_torrent(&item.id).await;
+                } else if is_video_item(&item) {
+                    let _ = video.resume_video_download(&item.id).await;
+                } else {
+                    let _ = manager.start_download(item.id).await;
+                }
+            }
+        }
+    }
+    db.list_downloads().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_download(
+    db: State<'_, Arc<Database>>,
+    manager: State<'_, Arc<DownloadManager>>,
+    video: State<'_, Arc<VideoManager>>,
+    torrent: State<'_, Arc<TorrentManager>>,
+    id: String,
+    delete_part_file: Option<bool>,
+) -> Result<(), String> {
+    let existing = db.get_download(&id).map_err(|e| e.to_string())?;
+    let remove_files = delete_part_file.unwrap_or(true);
+
+    if video.is_active(&id).await {
+        video.pause(&id).await;
+    } else if torrent.is_active(&id).await {
+        torrent.remove(&id, false).await;
+    } else {
+        manager.pause_download(&id).await?;
+    }
+
+    if remove_files {
+        if let Some(item) = existing {
+            let part = PathBuf::from(&item.save_path).join(format!("{}.idm.part", item.filename));
+            let _ = tokio::fs::remove_file(part).await;
+        }
+    }
+    db.delete_download(&id).map_err(|e| e.to_string())
+}
+
+// --- Phase 3: Video (yt-dlp) commands ---
+
+#[tauri::command]
+pub async fn fetch_video_formats(
+    video: State<'_, Arc<VideoManager>>,
+    url: String,
+) -> Result<VideoMetadata, String> {
+    video.fetch_formats(&url).await
+}
+
+#[tauri::command]
+pub async fn start_video_download(
+    video: State<'_, Arc<VideoManager>>,
+    input: StartVideoDownloadInput,
+) -> Result<DownloadItem, String> {
+    video.start_video_download(input).await
+}
+
+// --- Phase 3: Torrent commands ---
+
+#[tauri::command]
+pub async fn inspect_torrent(
+    torrent: State<'_, Arc<TorrentManager>>,
+    source: String,
+) -> Result<TorrentInspectResult, String> {
+    torrent.inspect(&source).await
+}
+
+#[tauri::command]
+pub async fn start_torrent_download(
+    torrent: State<'_, Arc<TorrentManager>>,
+    input: CreateTorrentInput,
+) -> Result<DownloadItem, String> {
+    torrent.start_new_torrent(input).await
+}
+
+#[tauri::command]
+pub async fn get_torrent_peer_stats(
+    torrent: State<'_, Arc<TorrentManager>>,
+    id: String,
+) -> Result<TorrentPeerStats, String> {
+    torrent.get_peer_stats(&id).await
+}
+
+#[tauri::command]
+pub async fn set_torrent_seeding(
+    torrent: State<'_, Arc<TorrentManager>>,
+    id: String,
+    seed: bool,
+) -> Result<(), String> {
+    torrent.set_seeding(&id, seed).await
+}
+
+// --- Phase 3: Browser Bridge commands ---
+
+#[tauri::command]
+pub fn get_bridge_config(db: State<'_, Arc<Database>>) -> Result<BridgeConfig, String> {
+    Ok(bridge::ensure_bridge_config(db.inner()))
+}
+
+#[tauri::command]
+pub fn regenerate_bridge_token(db: State<'_, Arc<Database>>) -> Result<BridgeConfig, String> {
+    let new_token = format!("idmf_{}", uuid::Uuid::new_v4().simple());
+    let mut updates = HashMap::new();
+    updates.insert("bridge_token".to_string(), new_token);
+    db.update_settings(updates).map_err(|e| e.to_string())?;
+    Ok(bridge::ensure_bridge_config(db.inner()))
+}
+
+#[tauri::command]
+pub fn list_queues(db: State<'_, Arc<Database>>) -> Result<Vec<DownloadQueue>, String> {
+    db.list_queues().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn upsert_queue(
+    db: State<'_, Arc<Database>>,
+    manager: State<'_, Arc<DownloadManager>>,
+    queue: DownloadQueue,
+) -> Result<DownloadQueue, String> {
+    let saved = db.upsert_queue(queue).map_err(|e| e.to_string())?;
+    manager
+        .sync_queue_limits(&saved.id, saved.speed_limit_bps)
+        .await;
+    Ok(saved)
+}
+
+#[tauri::command]
+pub fn delete_queue(db: State<'_, Arc<Database>>, id: String) -> Result<(), String> {
+    db.delete_queue(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_settings(db: State<'_, Arc<Database>>) -> Result<HashMap<String, String>, String> {
+    db.get_settings().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn update_settings(
+    app: AppHandle,
+    db: State<'_, Arc<Database>>,
+    manager: State<'_, Arc<DownloadManager>>,
+    updates: HashMap<String, String>,
+) -> Result<HashMap<String, String>, String> {
+    let saved = db.update_settings(updates).map_err(|e| e.to_string())?;
+
+    // Sync cached tray behavior so CloseRequested never locks SQLite
+    if let Some(tray_state) = app.try_state::<TrayState>() {
+        let min_to_tray = saved
+            .get("minimize_to_tray")
+            .map(|v| v != "false")
+            .unwrap_or(true);
+        tray_state.minimize_to_tray.store(min_to_tray, Ordering::Relaxed);
+    }
+
+    manager.sync_global_limit(&saved);
+
+    if let Some(window) = app.get_webview_window("main") {
+        let mode = saved
+            .get("vibrancy_mode")
+            .map(String::as_str)
+            .unwrap_or("mica");
+        let is_dark = saved
+            .get("theme")
+            .map(|t| t == "dark")
+            .unwrap_or(true);
+        apply_window_vibrancy(&window, mode, is_dark);
+    }
+
+    Ok(saved)
+}
+
+#[tauri::command]
+pub fn set_window_vibrancy(
+    window: WebviewWindow,
+    mode: String,
+    is_dark: bool,
+) -> Result<bool, String> {
+    Ok(apply_window_vibrancy(&window, &mode, is_dark))
+}
+
+fn is_video_item(item: &DownloadItem) -> bool {
+    item.extra_meta_json
+        .as_deref()
+        .map(|s| s.contains("\"kind\":\"video\""))
+        .unwrap_or(false)
+}

@@ -1,0 +1,68 @@
+const toggleEnabled = document.getElementById("toggle-enabled");
+const inputPort = document.getElementById("input-port");
+const inputToken = document.getElementById("input-token");
+const btnSave = document.getElementById("btn-save");
+const inputManualUrl = document.getElementById("input-manual-url");
+const btnSend = document.getElementById("btn-send");
+const statusBadge = document.getElementById("status-badge");
+const statusText = document.getElementById("status-text");
+const feedback = document.getElementById("feedback");
+
+function showMessage(msg, isError = false) {
+  feedback.textContent = msg;
+  feedback.classList.toggle("error", isError);
+  if (msg) {
+    setTimeout(() => {
+      if (feedback.textContent === msg) feedback.textContent = "";
+    }, 3000);
+  }
+}
+
+async function refreshHealth() {
+  chrome.runtime.sendMessage({ type: "CHECK_HEALTH" }, (res) => {
+    const online = Boolean(res && res.online);
+    statusBadge.classList.toggle("online", online);
+    statusBadge.classList.toggle("offline", !online);
+    statusText.textContent = online ? "Connected" : "Offline";
+  });
+}
+
+async function init() {
+  const stored = await chrome.storage.local.get(["enabled", "port", "token"]);
+  toggleEnabled.checked = stored.enabled !== false;
+  inputPort.value = stored.port || 45721;
+  inputToken.value = stored.token || "";
+  refreshHealth();
+}
+
+toggleEnabled.addEventListener("change", async () => {
+  await chrome.storage.local.set({ enabled: toggleEnabled.checked });
+  showMessage(toggleEnabled.checked ? "Interception enabled" : "Interception paused");
+});
+
+btnSave.addEventListener("click", async () => {
+  const port = Math.max(1024, Math.min(65535, Number(inputPort.value) || 45721));
+  const token = inputToken.value.trim();
+  await chrome.storage.local.set({ port, token });
+  inputPort.value = port;
+  showMessage("Connection settings saved");
+  refreshHealth();
+});
+
+btnSend.addEventListener("click", () => {
+  const url = inputManualUrl.value.trim();
+  if (!url) {
+    showMessage("Paste a URL first", true);
+    return;
+  }
+  chrome.runtime.sendMessage({ type: "SEND_URL", url }, (res) => {
+    if (res && res.ok) {
+      inputManualUrl.value = "";
+      showMessage("Sent to Instant Download Manager");
+    } else {
+      showMessage(res?.error || "Could not reach app", true);
+    }
+  });
+});
+
+init();

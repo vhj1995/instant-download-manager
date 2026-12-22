@@ -1,0 +1,325 @@
+use crate::db::Database;
+use crate::engine::DownloadManager;
+use crate::models::{BridgeConfig, CreateDownloadInput};
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use uuid::Uuid;
+
+pub const DEFAULT_BRIDGE_PORT: u16 = 45721;
+
+#[derive(Debug, Deserialize)]
+struct IncomingBrowserDownload {
+    url: String,
+    filename: Option<String>,
+    referrer: Option<String>,
+    cookies: Option<String>,
+    headers: Option<HashMap<String, String>>,
+    category: Option<String>,
+    start_immediately: Option<bool>,
+}
+
+/// Ensures a persistent shared token and port exist in SQLite settings.
+pub fn ensure_bridge_config(db: &Arc<Database>) -> BridgeConfig {
+    let settings = db.get_settings().unwrap_or_default();
+    let mut updates = HashMap::new();
+
+    let token = settings
+        .get("bridge_token")
+        .filter(|t| !t.trim().is_empty())
+        .cloned()
+        .unwrap_or_else(|| {
+            let generated = format!("idmf_{}", Uuid::new_v4().simple());
+            updates.insert("bridge_token".to_string(), generated.clone());
+            generated
+        });
+
+    let port = settings
+        .get("bridge_port")
+        .and_then(|v| v.parse::<u16>().ok())
+        .unwrap_or_else(|| {
+            updates.insert("bridge_port".to_string(), DEFAULT_BRIDGE_PORT.to_string());
+            DEFAULT_BRIDGE_PORT
+        });
+
+    let enabled = settings
+        .get("bridge_enabled")
+        .map(|v| v != "false")
+        .unwrap_or(true);
+
+    if !settings.contains_key("bridge_enabled") {
+        updates.insert("bridge_enabled".to_string(), "true".to_string());
+    }
+
+    if !updates.is_empty() {
+        let _ = db.update_settings(updates);
+    }
+
+    BridgeConfig {
+        enabled,
+        port,
+        token,
+        bind_address: format!("127.0.0.1:{port}"),
+    }
+}
+
+/// Starts a lightweight local-only HTTP endpoint bound strictly to `127.0.0.1`.
+pub fn spawn_bridge_server(db: Arc<Database>, manager: Arc<DownloadManager>) {
+    let config = ensure_bridge_config(&db);
+    let addr = config.bind_address.clone();
+
+    tauri::async_runtime::spawn(async move {
+        let listener = match TcpListener::bind(&addr).await {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("Browser bridge could not bind to {addr}: {e}");
+                return;
+            }
+        };
+
+        loop {
+            let Ok((stream, peer)) = listener.accept().await else {
+                continue;
+            };
+            // Extra defense-in-depth: strictly reject non-loopback peers
+            if !peer.ip().is_loopback() {
+                continue;
+            }
+            let db_ref = Arc::clone(&db);
+            let mgr_ref = Arc::clone(&manager);
+            tokio::spawn(async move {
+                let _ = handle_connection(stream, db_ref, mgr_ref).await;
+            });
+        }
+    });
+}
+
+async fn handle_connection(
+    mut stream: TcpStream,
+    db: Arc<Database>,
+    manager: Arc<DownloadManager>,
+) -> std::io::Result<()> {
+    let mut buf = vec![0u8; 64 * 1024];
+    let n = stream.read(&mut buf).await?;
+    if n == 0 {
+        return Ok(());
+    }
+
+    let raw = String::from_utf8_lossy(&buf[..n]);
+    let Some((head, body)) = raw.split_once("\r\n\r\n") else {
+        return write_json(&mut stream, 400, "Bad Request", r#"{"ok":false,"error":"Malformed HTTP request"}"#).await;
+    };
+
+    let mut lines = head.lines();
+    let Some(req_line) = lines.next() else {
+        return write_json(&mut stream, 400, "Bad Request", r#"{"ok":false,"error":"Empty request"}"#).await;
+    };
+
+    let mut parts = req_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("");
+
+    let mut headers = HashMap::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_lowercase(), v.trim().to_string());
+        }
+    }
+
+    // Handle CORS preflight for Chrome/Edge extension requests
+    if method.eq_ignore_ascii_case("OPTIONS") {
+        let resp = "HTTP/1.1 204 No Content\r\n\
+                    Access-Control-Allow-Origin: *\r\n\
+                    Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
+                    Access-Control-Allow-Headers: Content-Type, X-IDM-Token\r\n\
+                    Connection: close\r\n\r\n";
+        stream.write_all(resp.as_bytes()).await?;
+        return Ok(());
+    }
+
+    let config = ensure_bridge_config(&db);
+    if !config.enabled {
+        return write_json(
+            &mut stream,
+            503,
+            "Service Unavailable",
+            r#"{"ok":false,"error":"Browser bridge is disabled in settings"}"#,
+        )
+        .await;
+    }
+
+    if method.eq_ignore_ascii_case("GET") && path == "/health" {
+        let payload = serde_json::json!({
+            "ok": true,
+            "app": "Instant Download Manager Free",
+            "version": env!("CARGO_PKG_VERSION"),
+            "port": config.port,
+        })
+        .to_string();
+        return write_json(&mut stream, 200, "OK", &payload).await;
+    }
+
+    if method.eq_ignore_ascii_case("POST") && path == "/api/downloads" {
+        let provided = headers
+            .get("x-idm-token")
+            .map(String::as_str)
+            .unwrap_or("");
+        if !constant_time_eq(provided.as_bytes(), config.token.as_bytes()) {
+            return write_json(
+                &mut stream,
+                401,
+                "Unauthorized",
+                r#"{"ok":false,"error":"Invalid or missing X-IDM-Token"}"#,
+            )
+            .await;
+        }
+
+        let payload: IncomingBrowserDownload = match serde_json::from_str(body.trim()) {
+            Ok(p) => p,
+            Err(e) => {
+                let err = serde_json::json!({ "ok": false, "error": format!("Invalid JSON: {e}") }).to_string();
+                return write_json(&mut stream, 400, "Bad Request", &err).await;
+            }
+        };
+
+        let url = payload.url.trim().to_string();
+        if url.is_empty() || !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("magnet:")) {
+            return write_json(
+                &mut stream,
+                400,
+                "Bad Request",
+                r#"{"ok":false,"error":"Unsupported download URL"}"#,
+            )
+            .await;
+        }
+
+        let settings = db.get_settings().unwrap_or_default();
+        let default_save = settings
+            .get("default_save_path")
+            .cloned()
+            .unwrap_or_else(|| "C:\\Downloads".to_string());
+        let default_conns = settings
+            .get("default_connections")
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(8)
+            .clamp(1, 16);
+
+        let filename = payload
+            .filename
+            .filter(|f| !f.trim().is_empty())
+            .unwrap_or_else(|| infer_filename(&url));
+
+        let category = payload
+            .category
+            .filter(|c| !c.trim().is_empty())
+            .unwrap_or_else(|| infer_category(&url, &filename));
+
+        let mut custom_headers: HashMap<String, String> = payload.headers.unwrap_or_default();
+        if let Some(referer) = payload.referrer.filter(|r| !r.trim().is_empty()) {
+            custom_headers.entry("Referer".to_string()).or_insert(referer);
+        }
+        if let Some(cookies) = payload.cookies.filter(|c| !c.trim().is_empty()) {
+            custom_headers.entry("Cookie".to_string()).or_insert(cookies);
+        }
+
+        let start_now = payload.start_immediately.unwrap_or(true);
+        let created = match db.create_download(CreateDownloadInput {
+            url,
+            filename,
+            save_path: default_save,
+            category: category.clone(),
+            queue_id: Some("queue-main".to_string()),
+            max_connections: default_conns,
+            speed_limit_bps: Some(0),
+            total_size: Some(0),
+            start_immediately: start_now,
+            custom_headers: if custom_headers.is_empty() {
+                None
+            } else {
+                Some(custom_headers)
+            },
+            extra_meta_json: Some(r#"{"source":"browser-extension"}"#.to_string()),
+        }) {
+            Ok(item) => item,
+            Err(e) => {
+                let err = serde_json::json!({ "ok": false, "error": e.to_string() }).to_string();
+                return write_json(&mut stream, 500, "Internal Server Error", &err).await;
+            }
+        };
+
+        if start_now && category != "torrents" {
+            let _ = manager.start_download(created.id.clone()).await;
+        }
+
+        let ok_body = serde_json::json!({
+            "ok": true,
+            "id": created.id,
+            "filename": created.filename,
+        })
+        .to_string();
+        return write_json(&mut stream, 201, "Created", &ok_body).await;
+    }
+
+    write_json(&mut stream, 404, "Not Found", r#"{"ok":false,"error":"Endpoint not found"}"#).await
+}
+
+async fn write_json(
+    stream: &mut TcpStream,
+    code: u16,
+    reason: &str,
+    body: &str,
+) -> std::io::Result<()> {
+    let resp = format!(
+        "HTTP/1.1 {code} {reason}\r\n\
+         Content-Type: application/json; charset=utf-8\r\n\
+         Access-Control-Allow-Origin: *\r\n\
+         Access-Control-Allow-Headers: Content-Type, X-IDM-Token\r\n\
+         Content-Length: {}\r\n\
+         Connection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(resp.as_bytes()).await
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn infer_filename(url: &str) -> String {
+    if let Ok(parsed) = url::Url::parse(url) {
+        if let Some(last) = parsed
+            .path_segments()
+            .and_then(|mut s| s.rfind(|seg| !seg.is_empty()))
+        {
+            return last.replace("%20", " ");
+        }
+    }
+    "download.bin".to_string()
+}
+
+fn infer_category(url: &str, filename: &str) -> String {
+    let lower_url = url.to_lowercase();
+    let lower_file = filename.to_lowercase();
+    if lower_url.starts_with("magnet:") || lower_file.ends_with(".torrent") {
+        return "torrents".to_string();
+    }
+    if lower_url.contains("youtube.com")
+        || lower_url.contains("youtu.be")
+        || lower_url.contains("vimeo.com")
+        || [".mp4", ".mkv", ".webm", ".mov"]
+            .iter()
+            .any(|ext| lower_file.ends_with(ext))
+    {
+        return "videos".to_string();
+    }
+    "general".to_string()
+}

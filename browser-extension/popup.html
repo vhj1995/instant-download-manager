@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Instant Download Manager Free</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="ambient ambient-a"></div>
+    <div class="ambient ambient-b"></div>
+
+    <main class="shell">
+      <header class="header">
+        <div class="brand">
+          <div class="logo">↓</div>
+          <div>
+            <h1>Instant Download Manager</h1>
+            <p class="subtitle">Free · Browser Bridge</p>
+          </div>
+        </div>
+        <span id="status-badge" class="status-pill offline">
+          <span class="dot"></span>
+          <span id="status-text">Checking</span>
+        </span>
+      </header>
+
+      <section class="glass-card toggle-row">
+        <div>
+          <div class="label">Intercept Downloads</div>
+          <div class="hint">Hand off browser downloads automatically</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="toggle-enabled" />
+          <span class="slider"></span>
+        </label>
+      </section>
+
+      <section class="glass-card">
+        <div class="field">
+          <label for="input-port">Local Port (127.0.0.1)</label>
+          <input type="number" id="input-port" min="1024" max="65535" value="45721" />
+        </div>
+        <div class="field">
+          <label for="input-token">Shared Token (from Settings → Browser)</label>
+          <input type="password" id="input-token" placeholder="idmf_..." />
+        </div>
+        <button id="btn-save" class="btn-primary">Save Connection</button>
+      </section>
+
+      <section class="glass-card">
+        <div class="field">
+          <label for="input-manual-url">Quick Send URL or Magnet</label>
+          <div class="inline-row">
+            <input type="text" id="input-manual-url" placeholder="https://..." />
+            <button id="btn-send" class="btn-secondary">Send</button>
+          </div>
+        </div>
+      </section>
+
+      <p id="feedback" class="feedback"></p>
+    </main>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
