@@ -76,7 +76,35 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-      - name: Publish GitHub Release (on version tags only)
+      - name: Update rolling `latest` Release (on push to main/master or manual run)
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "latest"
+          $shortSha = "${{ github.sha }}".Substring(0, 7)
+          $title = "Latest Build ($shortSha)"
+          $notes = "Automated Windows x64 build from commit ``$shortSha``.`n`nIncludes:`n- Portable zip (with ``portable.flag``)`n- NSIS Setup installer (``.exe``)`n- MSI installer (``.msi``)`n- Chrome / Edge browser extension (``.zip``)"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f $tag
+          git push -f origin $tag
+
+          $files = Get-ChildItem "release-files" -File | ForEach-Object { $_.FullName }
+          $exists = $false
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+
+          if ($exists) {
+            gh release edit $tag --title $title --notes $notes --latest
+            gh release upload $tag @files --clobber
+          } else {
+            gh release create $tag @files --title $title --notes $notes --latest
+          }
+
+      - name: Publish versioned GitHub Release (on version tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:

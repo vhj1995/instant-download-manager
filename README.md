@@ -37,8 +37,8 @@ See [browser-extension/README.md](browser-extension/README.md) to load the unpac
 
 ## Automated GitHub Builds
 This repo includes [`.github/workflows/build.yml`](.github/workflows/build.yml):
-- **Every push to `main`/`master` (or manual run):** Automatically builds on `windows-latest` and uploads downloadable **Actions Artifacts** (portable `.zip` with `portable.flag`, NSIS setup `.exe`, `.msi` installer, and `browser-extension.zip`) retained for 30 days—no manual release needed.
-- **Version tags (e.g., `git tag v0.3.0 && git push --tags`):** Automatically publishes a permanent GitHub Release with all four files and auto-generated notes.
+- **Every push to `main`/`master` (or manual run):** Automatically builds on `windows-latest`, uploads downloadable **Actions Artifacts** (retained 30 days), AND updates a single rolling **`latest` Release** on the GitHub **Releases** tab with all four files: portable `.zip` (with `portable.flag`), NSIS setup `.exe`, `.msi` installer, and `browser-extension.zip`.
+- **Version tags (e.g., `git tag v0.3.0 && git push --tags`):** Automatically publishes a permanent versioned GitHub Release with auto-generated notes.
 
 ## License
 Licensed under the [MIT License](LICENSE).
