@@ -14,6 +14,7 @@ import type {
   DownloadQueue,
   StartVideoDownloadInput,
   StartupStatus,
+  ThemeChangedEvent,
   TorrentInspectResult,
   TorrentPeerStats,
   VibrancyMode,
@@ -50,6 +51,7 @@ function saveLocal<T>(key: string, value: T): void {
 
 const DEFAULT_SETTINGS: AppSettingsMap = {
   theme: "dark",
+  ui_theme: "ios",
   vibrancy_mode: "mica",
   default_save_path: "C:\\Downloads",
   default_connections: "8",
@@ -96,7 +98,7 @@ export const api = {
     if (isTauri()) return invoke<AppInfo>("get_app_info");
     return {
       name: "Instant Download Manager Free",
-      version: "0.3.0",
+      version: "0.4.1",
       db_path: "%APPDATA%\\com.instantdownloadmanager.free\\instant_dm.db",
       portable_mode: false,
       default_downloads_dir: "C:\\Downloads",
@@ -498,6 +500,15 @@ export const api = {
   ): Promise<UnlistenFn> {
     if (!isTauri()) return () => {};
     return listen<DownloadItem>("download-created", (e) => {
+      handler(e.payload);
+    });
+  },
+
+  async onThemeChanged(
+    handler: (event: ThemeChangedEvent) => void
+  ): Promise<UnlistenFn> {
+    if (!isTauri()) return () => {};
+    return listen<ThemeChangedEvent>("theme-changed", (e) => {
       handler(e.payload);
     });
   },

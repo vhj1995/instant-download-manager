@@ -2,7 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+/* ============================================================================
+   Theme 1: iOS Liquid Glass (Default)
+   ============================================================================ */
+:root,
+[data-theme="ios"] {
   color-scheme: light;
   --glass-bg: rgba(255, 255, 255, 0.56);
   --glass-bg-strong: rgba(255, 255, 255, 0.78);
@@ -25,10 +29,11 @@
   --text-muted: #64748b;
   --track-bg: rgba(15, 23, 42, 0.08);
   --surface-canvas: rgba(242, 246, 255, 0.62);
-  --accent-glow: rgba(14, 165, 233, 0.24);
+  --accent-glow: rgba(147, 51, 234, 0.24);
 }
 
-.dark {
+.dark,
+[data-theme="ios"].dark {
   color-scheme: dark;
   --glass-bg: rgba(24, 30, 46, 0.46);
   --glass-bg-strong: rgba(20, 26, 40, 0.78);
@@ -51,7 +56,7 @@
   --text-muted: #94a3b8;
   --track-bg: rgba(255, 255, 255, 0.085);
   --surface-canvas: rgba(11, 15, 25, 0.52);
-  --accent-glow: rgba(56, 189, 248, 0.28);
+  --accent-glow: rgba(168, 85, 247, 0.28);
 }
 
 html,
@@ -111,7 +116,7 @@ body,
 
   .glass-card:hover {
     background: var(--glass-bg-hover);
-    border-color: rgba(56, 189, 248, 0.36);
+    border-color: rgba(168, 85, 247, 0.38);
   }
 
   .glass-pill {
@@ -142,18 +147,18 @@ body,
 
   .glass-input:focus {
     outline: none;
-    border-color: rgba(56, 189, 248, 0.72);
+    border-color: rgba(168, 85, 247, 0.72);
     box-shadow:
-      0 0 0 3px rgba(56, 189, 248, 0.18),
+      0 0 0 3px rgba(168, 85, 247, 0.18),
       inset 0 1px 0 var(--glass-specular);
   }
 
   .glass-btn-primary {
-    background: linear-gradient(135deg, rgba(14, 165, 233, 0.94), rgba(99, 102, 241, 0.92));
+    background: linear-gradient(135deg, rgba(147, 51, 234, 0.95), rgba(99, 102, 241, 0.94));
     border: 1px solid rgba(255, 255, 255, 0.34);
     color: #ffffff;
     box-shadow:
-      0 8px 22px -6px rgba(56, 189, 248, 0.45),
+      0 8px 22px -6px rgba(147, 51, 234, 0.45),
       inset 0 1px 0 rgba(255, 255, 255, 0.46);
     transition: filter 140ms ease, transform 120ms ease, box-shadow 160ms ease;
   }
@@ -161,7 +166,7 @@ body,
   .glass-btn-primary:hover {
     filter: brightness(1.07);
     box-shadow:
-      0 10px 26px -6px rgba(56, 189, 248, 0.58),
+      0 10px 26px -6px rgba(147, 51, 234, 0.58),
       inset 0 1px 0 rgba(255, 255, 255, 0.55);
   }
 
@@ -170,18 +175,18 @@ body,
   }
 
   .sidebar-active {
-    background: linear-gradient(135deg, rgba(56, 189, 248, 0.24), rgba(99, 102, 241, 0.18));
-    border: 1px solid rgba(56, 189, 248, 0.45);
+    background: linear-gradient(135deg, rgba(168, 85, 247, 0.22), rgba(99, 102, 241, 0.18));
+    border: 1px solid rgba(168, 85, 247, 0.45);
     box-shadow:
       0 8px 24px -10px var(--accent-glow),
       inset 0 1px 0 rgba(255, 255, 255, 0.36);
   }
 
   .dark .sidebar-active {
-    background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(129, 140, 248, 0.15));
-    border: 1px solid rgba(125, 211, 252, 0.36);
+    background: linear-gradient(135deg, rgba(168, 85, 247, 0.2), rgba(129, 140, 248, 0.15));
+    border: 1px solid rgba(192, 132, 252, 0.38);
     box-shadow:
-      0 8px 26px -10px rgba(56, 189, 248, 0.35),
+      0 8px 26px -10px rgba(168, 85, 247, 0.35),
       inset 0 1px 0 rgba(255, 255, 255, 0.22);
   }
 
@@ -190,7 +195,7 @@ body,
   }
 }
 
-/* Custom slim Liquid Glass scrollbars */
+/* Custom slim scrollbars (default / iOS) */
 .glass-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -233,8 +238,739 @@ input[type="range"].glass-range::-webkit-slider-thumb {
   width: 16px;
   height: 16px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #38bdf8, #6366f1);
+  background: linear-gradient(135deg, #a855f7, #6366f1);
   border: 2px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 2px 8px rgba(56, 189, 248, 0.45);
+  box-shadow: 0 2px 8px rgba(147, 51, 234, 0.45);
   cursor: pointer;
+}
+
+/* ============================================================================
+   Theme 2: Windows 11 Fluent Design (Mica backdrop, subtle rounded corners)
+   ============================================================================ */
+[data-theme="win11"] {
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-bg-strong: rgba(249, 249, 249, 0.95);
+  --glass-bg-subtle: rgba(255, 255, 255, 0.65);
+  --glass-bg-hover: rgba(240, 240, 240, 0.92);
+  --glass-border: rgba(0, 0, 0, 0.08);
+  --glass-specular: rgba(255, 255, 255, 0.6);
+  --glass-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --glass-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.05);
+  --text-primary: #1a1a1a;
+  --text-secondary: #5c5c5c;
+  --text-muted: #767676;
+  --track-bg: rgba(0, 0, 0, 0.08);
+  --surface-canvas: rgba(243, 243, 243, 0.86);
+  --accent-glow: rgba(0, 103, 192, 0.2);
+}
+
+[data-theme="win11"].dark {
+  --glass-bg: rgba(40, 40, 40, 0.78);
+  --glass-bg-strong: rgba(32, 32, 32, 0.96);
+  --glass-bg-subtle: rgba(255, 255, 255, 0.05);
+  --glass-bg-hover: rgba(255, 255, 255, 0.09);
+  --glass-border: rgba(255, 255, 255, 0.09);
+  --glass-specular: rgba(255, 255, 255, 0.06);
+  --glass-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+  --glass-shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.22);
+  --text-primary: #ffffff;
+  --text-secondary: #d1d1d1;
+  --text-muted: #9e9e9e;
+  --track-bg: rgba(255, 255, 255, 0.12);
+  --surface-canvas: rgba(32, 32, 32, 0.86);
+  --accent-glow: rgba(96, 205, 255, 0.2);
+}
+
+[data-theme="win11"] .app-shell {
+  border-radius: 8px;
+}
+
+[data-theme="win11"] .glass-panel,
+[data-theme="win11"] .glass-panel-strong,
+[data-theme="win11"] .glass-card {
+  border-radius: 8px;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+[data-theme="win11"] .glass-pill,
+[data-theme="win11"] .glass-input,
+[data-theme="win11"] .glass-btn-primary,
+[data-theme="win11"] .sidebar-active {
+  border-radius: 6px;
+}
+
+[data-theme="win11"] .glass-btn-primary {
+  background: #0067c0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+
+[data-theme="win11"].dark .glass-btn-primary {
+  background: #60cdff;
+  color: #000000;
+  font-weight: 600;
+}
+
+[data-theme="win11"] .sidebar-active {
+  background: rgba(0, 103, 192, 0.12);
+  border: 1px solid transparent;
+  border-left: 3px solid #0067c0;
+  box-shadow: none;
+}
+
+[data-theme="win11"].dark .sidebar-active {
+  background: rgba(96, 205, 255, 0.14);
+  border-left: 3px solid #60cdff;
+}
+
+[data-theme="win11"] .glass-card:hover {
+  border-color: rgba(0, 103, 192, 0.35);
+}
+
+[data-theme="win11"].dark .glass-card:hover {
+  border-color: rgba(96, 205, 255, 0.35);
+}
+
+[data-theme="win11"] .progress-fill-active {
+  background: #0067c0;
+  box-shadow: none;
+}
+
+[data-theme="win11"].dark .progress-fill-active {
+  background: #60cdff;
+  box-shadow: none;
+}
+
+/* ============================================================================
+   Theme 3: Windows XP Luna Blue (Classic glossy blue titlebar & #ECE9D8 beige)
+   ============================================================================ */
+[data-theme="winxp"] {
+  color-scheme: light;
+  --glass-bg: #f6f4ec;
+  --glass-bg-strong: #ece9d8;
+  --glass-bg-subtle: #ffffff;
+  --glass-bg-hover: #fffbe6;
+  --glass-border: #aca899;
+  --glass-specular: #ffffff;
+  --glass-shadow: none;
+  --glass-shadow-sm: none;
+  --text-primary: #000000;
+  --text-secondary: #2b2b2b;
+  --text-muted: #5f5d52;
+  --track-bg: #ffffff;
+  --surface-canvas: #ece9d8;
+  font-family: "Tahoma", "Segoe UI", Arial, sans-serif;
+}
+
+[data-theme="winxp"] body,
+[data-theme="winxp"] #root {
+  background: #ece9d8;
+  font-family: "Tahoma", "Segoe UI", Arial, sans-serif;
+}
+
+[data-theme="winxp"] .app-shell {
+  background: #ece9d8;
+  border: 3px solid #0054e3;
+  border-radius: 8px 8px 0 0;
+  box-shadow: inset 1px 1px 0 #3c97ff, inset -1px -1px 0 #003c9d;
+}
+
+[data-theme="winxp"] .app-titlebar {
+  background: linear-gradient(
+    180deg,
+    #0997ff 0%,
+    #0053ee 8%,
+    #0050ee 40%,
+    #06f 88%,
+    #06f 93%,
+    #005bff 95%,
+    #003dd7 96%,
+    #003dd7 100%
+  );
+  border-bottom: 1px solid #003c9d;
+  border-radius: 5px 5px 0 0;
+  height: 36px;
+}
+
+[data-theme="winxp"] .app-titlebar-text {
+  color: #ffffff;
+  font-weight: 700;
+  text-shadow: 1px 1px 1px #0f1089;
+}
+
+[data-theme="winxp"] .telemetry-pill {
+  background: rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+[data-theme="winxp"] .win-btn {
+  background: linear-gradient(180deg, #4b8bff 0%, #1457d9 100%);
+  border: 1px solid #ffffff;
+  border-radius: 3px;
+  color: #ffffff;
+  width: 22px;
+  height: 22px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+[data-theme="winxp"] .win-btn:hover {
+  filter: brightness(1.12);
+  background: linear-gradient(180deg, #6ba1ff 0%, #2a6bf0 100%);
+}
+
+[data-theme="winxp"] .win-btn-close {
+  background: linear-gradient(180deg, #ea8d7b 0%, #e04224 45%, #c52a10 100%);
+  border: 1px solid #ffffff;
+  border-radius: 3px;
+  color: #ffffff;
+  width: 22px;
+  height: 22px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+[data-theme="winxp"] .win-btn-close:hover {
+  filter: brightness(1.12);
+}
+
+[data-theme="winxp"] .glass-panel,
+[data-theme="winxp"] .glass-panel-strong {
+  background: #ece9d8;
+  border: 1px solid #aca899;
+  border-radius: 4px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: inset 1px 1px 0 #ffffff, 1px 1px 0 rgba(0, 0, 0, 0.08);
+}
+
+[data-theme="winxp"] .glass-card {
+  background: #ffffff;
+  border: 1px solid #7f9db9;
+  border-radius: 3px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+[data-theme="winxp"] .glass-card:hover {
+  background: #f5f9ff;
+  border-color: #316ac5;
+}
+
+[data-theme="winxp"] .glass-pill {
+  background: linear-gradient(180deg, #ffffff 0%, #ecebe5 86%, #d8d0c4 100%);
+  border: 1px solid #003c74;
+  border-radius: 3px;
+  color: #000000;
+  box-shadow: none;
+}
+
+[data-theme="winxp"] .glass-pill:hover {
+  background: linear-gradient(180deg, #fffdf5 0%, #f5ebd6 100%);
+  border-color: #e59700;
+}
+
+[data-theme="winxp"] .glass-btn-primary {
+  background: linear-gradient(180deg, #62c53f 0%, #3d9a1c 50%, #2f8512 100%);
+  border: 1px solid #1d5709;
+  border-radius: 4px;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+[data-theme="winxp"] .glass-input {
+  background: #ffffff;
+  border: 1px solid #7f9db9;
+  border-radius: 2px;
+  color: #000000;
+  box-shadow: none;
+}
+
+[data-theme="winxp"] .glass-input:focus {
+  border-color: #316ac5;
+  box-shadow: 0 0 0 1px #316ac5;
+}
+
+[data-theme="winxp"] .sidebar-active {
+  background: #316ac5;
+  border: 1px solid #2450a0;
+  border-radius: 3px;
+  color: #ffffff !important;
+  box-shadow: none;
+}
+
+[data-theme="winxp"] .sidebar-active span,
+[data-theme="winxp"] .sidebar-active svg {
+  color: #ffffff !important;
+}
+
+[data-theme="winxp"] .progress-track {
+  background: #ffffff;
+  border: 1px solid #686868;
+  border-radius: 3px;
+  box-shadow: inset 1px 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+[data-theme="winxp"] .progress-seg-bg {
+  background: transparent;
+  border-radius: 1px;
+}
+
+[data-theme="winxp"] .progress-fill-active,
+[data-theme="winxp"] .progress-fill-complete {
+  background: repeating-linear-gradient(
+    90deg,
+    #2bc434 0px,
+    #2bc434 8px,
+    transparent 8px,
+    transparent 10px
+  );
+  border-radius: 0;
+  box-shadow: none;
+}
+
+[data-theme="winxp"] .progress-fill-paused {
+  background: #d9a000;
+  border-radius: 0;
+}
+
+[data-theme="winxp"] .glass-scroll::-webkit-scrollbar {
+  width: 14px;
+}
+[data-theme="winxp"] .glass-scroll::-webkit-scrollbar-track {
+  background: #f1efe2;
+}
+[data-theme="winxp"] .glass-scroll::-webkit-scrollbar-thumb {
+  background: linear-gradient(90deg, #dce6f9, #b9d1f6);
+  border: 1px solid #8eaee6;
+  border-radius: 2px;
+}
+
+/* ============================================================================
+   Theme 4: Windows 98 Classic (Beveled #C0C0C0 grey, navy titlebar, square)
+   ============================================================================ */
+[data-theme="win98"] {
+  color-scheme: light;
+  --glass-bg: #c0c0c0;
+  --glass-bg-strong: #c0c0c0;
+  --glass-bg-subtle: #ffffff;
+  --glass-bg-hover: #dfdfdf;
+  --glass-border: #808080;
+  --glass-specular: #ffffff;
+  --glass-shadow: none;
+  --glass-shadow-sm: none;
+  --text-primary: #000000;
+  --text-secondary: #111111;
+  --text-muted: #404040;
+  --track-bg: #ffffff;
+  --surface-canvas: #c0c0c0;
+  font-family: "MS Sans Serif", "Segoe UI", Arial, sans-serif;
+}
+
+[data-theme="win98"] body,
+[data-theme="win98"] #root {
+  background: #c0c0c0;
+  font-family: "MS Sans Serif", "Segoe UI", Arial, sans-serif;
+}
+
+[data-theme="win98"] .app-shell {
+  background: #c0c0c0;
+  border-radius: 0 !important;
+  border: 2px solid;
+  border-color: #dfdfdf #404040 #404040 #dfdfdf;
+  box-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080;
+}
+
+[data-theme="win98"] .app-titlebar {
+  background: linear-gradient(90deg, #000080 0%, #1084d0 100%);
+  border-bottom: 2px solid #c0c0c0;
+  height: 30px;
+  padding-left: 6px;
+  padding-right: 4px;
+}
+
+[data-theme="win98"] .app-titlebar-text {
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+[data-theme="win98"] .telemetry-pill {
+  background: #c0c0c0;
+  border: 2px solid;
+  border-color: #808080 #ffffff #ffffff #808080;
+  border-radius: 0;
+  color: #000000;
+  box-shadow: none;
+  padding: 1px 8px;
+  font-size: 11px;
+}
+
+[data-theme="win98"] .win-btn,
+[data-theme="win98"] .win-btn-close {
+  background: #c0c0c0;
+  border: 2px solid;
+  border-color: #ffffff #404040 #404040 #ffffff;
+  border-radius: 0;
+  color: #000000;
+  width: 20px;
+  height: 18px;
+}
+
+[data-theme="win98"] .win-btn:hover,
+[data-theme="win98"] .win-btn-close:hover {
+  background: #dfdfdf;
+  color: #000000;
+}
+
+[data-theme="win98"] .glass-panel,
+[data-theme="win98"] .glass-panel-strong {
+  background: #c0c0c0;
+  border-radius: 0 !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 2px solid;
+  border-color: #ffffff #808080 #808080 #ffffff;
+  box-shadow: inset -1px -1px 0 #404040;
+}
+
+[data-theme="win98"] .glass-card {
+  background: #dfdfdf;
+  border-radius: 0 !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 2px solid;
+  border-color: #808080 #ffffff #ffffff #808080;
+  box-shadow: inset 1px 1px 0 #404040;
+}
+
+[data-theme="win98"] .glass-card:hover {
+  background: #efefef;
+}
+
+[data-theme="win98"] .glass-pill {
+  background: #c0c0c0;
+  border-radius: 0 !important;
+  border: 2px solid;
+  border-color: #ffffff #404040 #404040 #ffffff;
+  color: #000000;
+  box-shadow: inset -1px -1px 0 #808080;
+}
+
+[data-theme="win98"] .glass-pill:active,
+[data-theme="win98"] .glass-btn-primary:active {
+  border-color: #404040 #ffffff #ffffff #404040;
+}
+
+[data-theme="win98"] .glass-btn-primary {
+  background: #c0c0c0;
+  border-radius: 0 !important;
+  border: 2px solid;
+  border-color: #ffffff #000000 #000000 #ffffff;
+  color: #000000;
+  font-weight: 700;
+  box-shadow: inset -1px -1px 0 #808080, 0 0 0 1px #000000;
+}
+
+[data-theme="win98"] .glass-btn-primary:hover {
+  background: #d0d0d0;
+  filter: none;
+}
+
+[data-theme="win98"] .glass-input {
+  background: #ffffff;
+  border-radius: 0 !important;
+  border: 2px solid;
+  border-color: #808080 #ffffff #ffffff #808080;
+  color: #000000;
+  box-shadow: inset 1px 1px 0 #404040;
+}
+
+[data-theme="win98"] .glass-input:focus {
+  outline: 1px dotted #000000;
+  outline-offset: -3px;
+  box-shadow: none;
+}
+
+[data-theme="win98"] .sidebar-active {
+  background: #000080;
+  border: 1px dotted #ffff00;
+  border-radius: 0 !important;
+  color: #ffffff !important;
+  box-shadow: none;
+}
+
+[data-theme="win98"] .sidebar-active span,
+[data-theme="win98"] .sidebar-active svg {
+  color: #ffffff !important;
+}
+
+[data-theme="win98"] .progress-track {
+  background: #c0c0c0;
+  border-radius: 0;
+  border: 2px solid;
+  border-color: #808080 #ffffff #ffffff #808080;
+  box-shadow: inset 1px 1px 0 #404040;
+}
+
+[data-theme="win98"] .progress-seg-bg {
+  background: transparent;
+  border-radius: 0;
+}
+
+[data-theme="win98"] .progress-fill-active,
+[data-theme="win98"] .progress-fill-complete {
+  background: repeating-linear-gradient(
+    90deg,
+    #000080 0px,
+    #000080 10px,
+    transparent 10px,
+    transparent 12px
+  );
+  border-radius: 0;
+  box-shadow: none;
+}
+
+[data-theme="win98"] .progress-fill-paused {
+  background: #808000;
+  border-radius: 0;
+}
+
+[data-theme="win98"] .glass-scroll::-webkit-scrollbar {
+  width: 16px;
+}
+[data-theme="win98"] .glass-scroll::-webkit-scrollbar-track {
+  background: repeating-conic-gradient(#dfdfdf 0% 25%, #ffffff 0% 50%) 50% / 4px 4px;
+}
+[data-theme="win98"] .glass-scroll::-webkit-scrollbar-thumb {
+  background: #c0c0c0;
+  border: 2px solid;
+  border-color: #ffffff #404040 #404040 #ffffff;
+  border-radius: 0;
+}
+
+/* ============================================================================
+   Theme 5: Winamp Classic Retro (Gunmetal beveled + neon green #00FF00 LCD)
+   ============================================================================ */
+[data-theme="winamp"] {
+  color-scheme: dark;
+  --glass-bg: #26262f;
+  --glass-bg-strong: #1e1e26;
+  --glass-bg-subtle: #111116;
+  --glass-bg-hover: #32323e;
+  --glass-border: #4e4e5c;
+  --glass-specular: #6c6c80;
+  --glass-shadow: none;
+  --glass-shadow-sm: none;
+  --text-primary: #d8dce8;
+  --text-secondary: #a2a8bc;
+  --text-muted: #788096;
+  --track-bg: #000000;
+  --surface-canvas: #191920;
+  font-family: "Segoe UI", "Consolas", monospace;
+}
+
+[data-theme="winamp"] body,
+[data-theme="winamp"] #root {
+  background: #191920;
+}
+
+[data-theme="winamp"] .app-shell {
+  background:
+    repeating-linear-gradient(
+      180deg,
+      #22222a 0px,
+      #22222a 2px,
+      #1a1a22 2px,
+      #1a1a22 4px
+    );
+  border: 2px solid;
+  border-color: #626275 #0a0a0d #0a0a0d #626275;
+  border-radius: 2px !important;
+  box-shadow: inset 1px 1px 0 #3f3f4d;
+}
+
+[data-theme="winamp"] .app-titlebar {
+  background:
+    repeating-linear-gradient(
+      180deg,
+      #3b3b49 0px,
+      #3b3b49 1px,
+      #24242e 1px,
+      #24242e 3px
+    );
+  border-bottom: 2px solid #0c0c10;
+  height: 32px;
+}
+
+[data-theme="winamp"] .app-titlebar-text {
+  color: #e8ecff;
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 0 #000000;
+}
+
+[data-theme="winamp"] .telemetry-pill {
+  background: #000000;
+  border: 1px solid;
+  border-color: #09090c #555568 #555568 #09090c;
+  border-radius: 2px;
+  padding: 2px 8px;
+}
+
+[data-theme="winamp"] .lcd-readout {
+  color: #00ff00 !important;
+  font-family: "Consolas", "Courier New", monospace !important;
+  text-shadow: 0 0 6px rgba(0, 255, 0, 0.55);
+  letter-spacing: 0.03em;
+}
+
+[data-theme="winamp"] .win-btn,
+[data-theme="winamp"] .win-btn-close {
+  background: #2f2f3a;
+  border: 1px solid;
+  border-color: #6c6c80 #0d0d11 #0d0d11 #6c6c80;
+  border-radius: 1px;
+  color: #b8c0d8;
+  width: 22px;
+  height: 18px;
+}
+
+[data-theme="winamp"] .win-btn:hover {
+  background: #404050;
+  color: #00ff00;
+}
+
+[data-theme="winamp"] .win-btn-close:hover {
+  background: #991b1b;
+  color: #ffffff;
+}
+
+[data-theme="winamp"] .glass-panel,
+[data-theme="winamp"] .glass-panel-strong {
+  background: #24242d;
+  border-radius: 2px !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 2px solid;
+  border-color: #555568 #0d0d11 #0d0d11 #555568;
+  box-shadow: none;
+}
+
+[data-theme="winamp"] .glass-card {
+  background: #14141a;
+  border-radius: 2px !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid;
+  border-color: #0a0a0d #474759 #474759 #0a0a0d;
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.65);
+}
+
+[data-theme="winamp"] .glass-card:hover {
+  background: #1a1a23;
+  border-color: #00ff00;
+}
+
+[data-theme="winamp"] .glass-pill {
+  background: linear-gradient(180deg, #3c3c4a 0%, #24242e 100%);
+  border-radius: 2px !important;
+  border: 1px solid;
+  border-color: #6b6b80 #0c0c10 #0c0c10 #6b6b80;
+  color: #d8dce8;
+  box-shadow: none;
+}
+
+[data-theme="winamp"] .glass-pill:hover {
+  background: linear-gradient(180deg, #4b4b5c 0%, #2f2f3b 100%);
+  color: #00ff00;
+}
+
+[data-theme="winamp"] .glass-btn-primary {
+  background: linear-gradient(180deg, #ffba36 0%, #d97706 100%);
+  border-radius: 2px !important;
+  border: 1px solid;
+  border-color: #fde68a #78350f #78350f #fde68a;
+  color: #000000;
+  font-weight: 700;
+  box-shadow: none;
+}
+
+[data-theme="winamp"] .glass-input {
+  background: #000000;
+  border-radius: 2px !important;
+  border: 1px solid;
+  border-color: #09090c #555568 #555568 #09090c;
+  color: #00ff00;
+  font-family: "Consolas", "Courier New", monospace;
+}
+
+[data-theme="winamp"] .glass-input::placeholder {
+  color: #3a7a3a;
+}
+
+[data-theme="winamp"] .glass-input:focus {
+  border-color: #00ff00;
+  box-shadow: 0 0 6px rgba(0, 255, 0, 0.35);
+}
+
+[data-theme="winamp"] .sidebar-active {
+  background: #000000;
+  border: 1px solid #00ff00;
+  border-radius: 2px !important;
+  color: #00ff00 !important;
+  box-shadow: inset 0 0 8px rgba(0, 255, 0, 0.25);
+}
+
+[data-theme="winamp"] .sidebar-active span {
+  color: #00ff00 !important;
+}
+
+[data-theme="winamp"] .progress-track {
+  background: #000000;
+  border-radius: 1px;
+  border: 1px solid;
+  border-color: #09090c #555568 #555568 #09090c;
+  padding: 2px;
+}
+
+[data-theme="winamp"] .progress-seg-bg {
+  background: #121216;
+  border-radius: 0;
+}
+
+[data-theme="winamp"] .progress-fill-active {
+  background: linear-gradient(90deg, #00cc00 0%, #b8e600 60%, #ff9900 100%);
+  border-radius: 0;
+  box-shadow: 0 0 8px rgba(0, 255, 0, 0.45);
+}
+
+[data-theme="winamp"] .progress-fill-complete {
+  background: #00ff00;
+  border-radius: 0;
+  box-shadow: 0 0 8px rgba(0, 255, 0, 0.5);
+}
+
+[data-theme="winamp"] .progress-fill-paused {
+  background: #ffaa00;
+  border-radius: 0;
+}
+
+[data-theme="winamp"] .glass-scroll::-webkit-scrollbar {
+  width: 10px;
+}
+[data-theme="winamp"] .glass-scroll::-webkit-scrollbar-track {
+  background: #0b0b0f;
+}
+[data-theme="winamp"] .glass-scroll::-webkit-scrollbar-thumb {
+  background: #3d3d4b;
+  border: 1px solid;
+  border-color: #6b6b80 #0c0c10 #0c0c10 #6b6b80;
+  border-radius: 1px;
 }

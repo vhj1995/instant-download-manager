@@ -18,6 +18,14 @@ export type SidebarSection =
 
 export type VibrancyMode = "mica" | "acrylic" | "none";
 
+export type AppTheme = "ios" | "win11" | "winxp" | "win98" | "winamp";
+
+export interface ThemeChangedEvent {
+  ui_theme: AppTheme;
+  theme: "light" | "dark";
+  vibrancy_mode: VibrancyMode;
+}
+
 export interface DownloadSegment {
   index: number;
   start: number;

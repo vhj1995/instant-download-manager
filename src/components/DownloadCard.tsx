@@ -440,13 +440,13 @@ export function DownloadCard({
 
             <div className="flex items-center gap-3 tabular-nums">
               <span
-                className={
+                className={`lcd-readout ${
                   item.status === "downloading"
                     ? "font-semibold text-emerald-600 dark:text-emerald-300"
                     : item.status === "seeding"
                       ? "font-semibold text-teal-600 dark:text-teal-300"
                       : "text-[var(--text-muted)]"
-                }
+                }`}
               >
                 {item.status === "downloading"
                   ? formatSpeed(item.speed_bps)
@@ -458,7 +458,7 @@ export function DownloadCard({
               </span>
               <span className="text-[var(--text-muted)]">
                 ETA{" "}
-                <strong className="font-medium text-[var(--text-secondary)]">
+                <strong className="lcd-readout font-medium text-[var(--text-secondary)]">
                   {item.status === "downloading"
                     ? hasKnownSize
                       ? formatEta(remaining, item.speed_bps)

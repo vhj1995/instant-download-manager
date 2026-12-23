@@ -16,6 +16,7 @@ import {
 import type {
   AppInfo,
   AppSettingsMap,
+  AppTheme,
   BridgeConfig,
   VibrancyMode,
 } from "../types";
@@ -31,6 +32,56 @@ interface SettingsModalProps {
 }
 
 type TabId = "general" | "speed" | "appearance" | "browser" | "storage";
+
+const UI_THEMES: {
+  id: AppTheme;
+  name: string;
+  desc: string;
+  swatch: string;
+  accent: string;
+  opaque: boolean;
+}[] = [
+  {
+    id: "ios",
+    name: "iOS",
+    desc: "Liquid Glass (Default)",
+    swatch: "linear-gradient(135deg, #38bdf8, #a855f7)",
+    accent: "Frost + blur",
+    opaque: false,
+  },
+  {
+    id: "win11",
+    name: "Win11",
+    desc: "Fluent Design",
+    swatch: "linear-gradient(135deg, #0067c0, #60cdff)",
+    accent: "Mica backdrop",
+    opaque: false,
+  },
+  {
+    id: "winxp",
+    name: "WinXP Luna",
+    desc: "Classic Blue & Beige",
+    swatch: "linear-gradient(180deg, #0058ee 0%, #3593ff 48%, #ece9d8 48%, #ece9d8 100%)",
+    accent: "Opaque skin",
+    opaque: true,
+  },
+  {
+    id: "win98",
+    name: "Win98 Classic",
+    desc: "Beveled Grey",
+    swatch: "linear-gradient(180deg, #000080 0%, #1084d0 42%, #c0c0c0 42%, #c0c0c0 100%)",
+    accent: "Opaque skin",
+    opaque: true,
+  },
+  {
+    id: "winamp",
+    name: "Winamp",
+    desc: "Dark Metallic & LCD",
+    swatch: "linear-gradient(180deg, #2b2b33 0%, #19191f 58%, #00ff00 58%, #009900 100%)",
+    accent: "Neon LCD",
+    opaque: true,
+  },
+];
 
 const TABS: { id: TabId; label: string; icon: typeof SlidersHorizontal }[] = [
   { id: "general", label: "General", icon: SlidersHorizontal },
@@ -88,7 +139,13 @@ export function SettingsModal({
   const currentTheme = (draft.theme === "light" ? "light" : "dark") as
     | "light"
     | "dark";
+  const currentUiTheme: AppTheme =
+    draft.ui_theme &&
+    ["ios", "win11", "winxp", "win98", "winamp"].includes(draft.ui_theme)
+      ? (draft.ui_theme as AppTheme)
+      : "ios";
   const currentVibrancy = (draft.vibrancy_mode || "mica") as VibrancyMode;
+  const isGlassTheme = currentUiTheme === "ios" || currentUiTheme === "win11";
 
   const handleBrowse = async () => {
     const picked = await api.pickFolder(draft.default_save_path);
@@ -139,7 +196,7 @@ export function SettingsModal({
               Settings
             </h2>
             <p className="text-[11.5px] text-[var(--text-muted)]">
-              Instant Download Manager Free · v{appInfo?.version ?? "0.3.0"}
+              Instant Download Manager Free · v{appInfo?.version ?? "0.4.1"}
             </p>
           </div>
           <button
@@ -219,12 +276,19 @@ export function SettingsModal({
                   checked={draft.clipboard_monitor_enabled !== "false"}
                   onChange={(v) => setVal("clipboard_monitor_enabled", String(v))}
                 />
-                <ToggleRow
-                  label="Minimize to system tray on close"
-                  description="Keep downloads running cleanly in the Windows notification area."
-                  checked={draft.minimize_to_tray !== "false"}
-                  onChange={(v) => setVal("minimize_to_tray", String(v))}
-                />
+                <div className="flex items-center justify-between gap-4 rounded-xl bg-black/[0.03] px-3 py-2.5 ring-1 ring-inset ring-[var(--glass-border)] dark:bg-white/[0.03]">
+                  <div>
+                    <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                      Minimize to system tray on close
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      Always active — closing any window minimizes it to the tray. Use system tray → Quit to exit the app.
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    Always On
+                  </span>
+                </div>
                 <ToggleRow
                   label="Disable seeding after download completes"
                   description="Default for new torrents — stops uploading as soon as they reach 100%."
@@ -323,35 +387,37 @@ export function SettingsModal({
               <div className="flex flex-col gap-5">
                 <div>
                   <label className="mb-2 block text-[12.5px] font-semibold text-[var(--text-primary)]">
-                    Color Mode
+                    App Theme (applies to main & pop-out windows)
                   </label>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {(["light", "dark"] as const).map((m) => {
-                      const active = currentTheme === m;
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {UI_THEMES.map((t) => {
+                      const active = currentUiTheme === t.id;
                       return (
                         <button
-                          key={m}
+                          key={t.id}
                           type="button"
-                          onClick={() => setVal("theme", m)}
-                          className={`flex items-center gap-2.5 rounded-2xl border p-3 text-left transition ${
+                          onClick={() => setVal("ui_theme", t.id)}
+                          className={`flex items-center gap-3 rounded-2xl border p-2.5 text-left transition ${
                             active
                               ? "sidebar-active text-[var(--text-primary)]"
                               : "glass-pill text-[var(--text-secondary)]"
                           }`}
                         >
-                          {m === "dark" ? (
-                            <Moon className="h-4 w-4 text-indigo-400" />
-                          ) : (
-                            <Sun className="h-4 w-4 text-amber-500" />
-                          )}
-                          <div>
-                            <div className="text-[12.5px] font-semibold capitalize">
-                              {m} Glass
+                          <div
+                            className="h-9 w-11 shrink-0 rounded-lg border border-black/15 shadow-inner dark:border-white/20"
+                            style={{ background: t.swatch }}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[12.5px] font-semibold">
+                                {t.name}
+                              </span>
+                              {active && (
+                                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                              )}
                             </div>
-                            <div className="text-[11px] text-[var(--text-muted)]">
-                              {m === "dark"
-                                ? "Deep translucent slate"
-                                : "Airy frosted alabaster"}
+                            <div className="truncate text-[10.5px] text-[var(--text-muted)]">
+                              {t.desc} · {t.accent}
                             </div>
                           </div>
                         </button>
@@ -360,41 +426,92 @@ export function SettingsModal({
                   </div>
                 </div>
 
-                <div>
-                  <label className="mb-2 block text-[12.5px] font-semibold text-[var(--text-primary)]">
-                    Windows 11 Vibrancy Backdrop
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(
-                      [
-                        { id: "mica", title: "Mica", desc: "Win 11 native" },
-                        { id: "acrylic", title: "Acrylic", desc: "Deep blur" },
-                        { id: "none", title: "Solid Glass", desc: "Mesh only" },
-                      ] as const
-                    ).map((opt) => {
-                      const active = currentVibrancy === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setVal("vibrancy_mode", opt.id)}
-                          className={`rounded-2xl border p-3 text-left transition ${
-                            active
-                              ? "sidebar-active text-[var(--text-primary)]"
-                              : "glass-pill text-[var(--text-secondary)]"
-                          }`}
-                        >
-                          <div className="text-[12.5px] font-semibold">
-                            {opt.title}
-                          </div>
-                          <div className="text-[10.5px] text-[var(--text-muted)]">
-                            {opt.desc}
-                          </div>
-                        </button>
-                      );
-                    })}
+                {isGlassTheme ? (
+                  <>
+                    <div>
+                      <label className="mb-2 block text-[12.5px] font-semibold text-[var(--text-primary)]">
+                        Color Mode
+                      </label>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {(["light", "dark"] as const).map((m) => {
+                          const active = currentTheme === m;
+                          return (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => setVal("theme", m)}
+                              className={`flex items-center gap-2.5 rounded-2xl border p-3 text-left transition ${
+                                active
+                                  ? "sidebar-active text-[var(--text-primary)]"
+                                  : "glass-pill text-[var(--text-secondary)]"
+                              }`}
+                            >
+                              {m === "dark" ? (
+                                <Moon className="h-4 w-4 text-purple-400" />
+                              ) : (
+                                <Sun className="h-4 w-4 text-amber-500" />
+                              )}
+                              <div>
+                                <div className="text-[12.5px] font-semibold capitalize">
+                                  {m} Mode
+                                </div>
+                                <div className="text-[11px] text-[var(--text-muted)]">
+                                  {m === "dark"
+                                    ? "Deep translucent slate"
+                                    : "Airy frosted alabaster"}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block text-[12.5px] font-semibold text-[var(--text-primary)]">
+                        Windows 11 Vibrancy Backdrop
+                      </label>
+                      <div className="grid grid-cols-3 gap-2">
+                        {(
+                          [
+                            { id: "mica", title: "Mica", desc: "Win 11 native" },
+                            { id: "acrylic", title: "Acrylic", desc: "Deep blur" },
+                            { id: "none", title: "Solid Glass", desc: "No DWM blur" },
+                          ] as const
+                        ).map((opt) => {
+                          const active = currentVibrancy === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setVal("vibrancy_mode", opt.id)}
+                              className={`rounded-2xl border p-3 text-left transition ${
+                                active
+                                  ? "sidebar-active text-[var(--text-primary)]"
+                                  : "glass-pill text-[var(--text-secondary)]"
+                              }`}
+                            >
+                              <div className="text-[12.5px] font-semibold">
+                                {opt.title}
+                              </div>
+                              <div className="text-[10.5px] text-[var(--text-muted)]">
+                                {opt.desc}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-2xl bg-black/[0.04] p-3.5 text-[11.5px] text-[var(--text-secondary)] ring-1 ring-inset ring-[var(--glass-border)] dark:bg-white/[0.04]">
+                    Native Windows Mica/Acrylic vibrancy is automatically disabled for{" "}
+                    <strong>
+                      {UI_THEMES.find((t) => t.id === currentUiTheme)?.name}
+                    </strong>{" "}
+                    so the classic opaque window frame and surfaces render authentically.
                   </div>
-                </div>
+                )}
               </div>
             )}
 

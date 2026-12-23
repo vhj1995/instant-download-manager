@@ -32,7 +32,7 @@ export function SegmentedProgressBar({
   return (
     <div className="relative w-full">
       <div
-        className={`flex w-full items-center gap-[3px] rounded-full bg-[var(--track-bg)] p-[2px] ring-1 ring-inset ring-black/5 dark:ring-white/10 ${
+        className={`progress-track flex w-full items-center gap-[3px] rounded-full bg-[var(--track-bg)] p-[2px] ring-1 ring-inset ring-black/5 dark:ring-white/10 ${
           compact ? "h-2.5" : "h-3"
         }`}
       >
@@ -44,22 +44,22 @@ export function SegmentedProgressBar({
           const isPaused = status === "paused" || seg.status === "paused";
 
           const fillClass = isComplete
-            ? "bg-gradient-to-r from-emerald-400 to-teal-400 shadow-[0_0_8px_rgba(52,211,153,0.35)]"
+            ? "progress-fill-complete bg-gradient-to-r from-emerald-400 to-teal-400 shadow-[0_0_8px_rgba(52,211,153,0.35)]"
             : isActive
-              ? "bg-gradient-to-r from-sky-400 via-blue-500 to-indigo-400 shadow-[0_0_8px_rgba(56,189,248,0.45)]"
+              ? "progress-fill-active bg-gradient-to-r from-sky-400 via-blue-500 to-indigo-400 shadow-[0_0_8px_rgba(56,189,248,0.45)]"
               : isPaused
-                ? "bg-gradient-to-r from-amber-400/90 to-orange-400/80"
-                : "bg-slate-400/60 dark:bg-slate-500/60";
+                ? "progress-fill-paused bg-gradient-to-r from-amber-400/90 to-orange-400/80"
+                : "progress-fill-idle bg-slate-400/60 dark:bg-slate-500/60";
 
           return (
             <div
               key={seg.index}
               onMouseEnter={() => setHovered(seg)}
               onMouseLeave={() => setHovered(null)}
-              className="relative h-full flex-1 overflow-hidden rounded-full bg-black/5 dark:bg-white/[0.06] cursor-pointer"
+              className="progress-seg-bg relative h-full flex-1 overflow-hidden rounded-full bg-black/5 dark:bg-white/[0.06] cursor-pointer"
             >
               <div
-                className={`relative h-full rounded-full transition-[width] duration-200 ease-linear ${fillClass}`}
+                className={`progress-fill-bar relative h-full rounded-full transition-[width] duration-200 ease-linear ${fillClass}`}
                 style={{ width: `${pct}%` }}
               >
                 {isActive && pct > 8 && (

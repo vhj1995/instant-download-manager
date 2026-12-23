@@ -128,8 +128,9 @@ impl Database {
         let conn = self.conn.lock().unwrap();
         let now = Utc::now().to_rfc3339();
 
-        let default_settings: [(&str, &str); 14] = [
+        let default_settings: [(&str, &str); 15] = [
             ("theme", "dark"),
+            ("ui_theme", "ios"),
             ("vibrancy_mode", "mica"),
             ("default_save_path", default_downloads_dir),
             ("default_connections", "8"),

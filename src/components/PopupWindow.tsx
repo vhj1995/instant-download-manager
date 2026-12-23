@@ -12,7 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../services/api";
-import type { DownloadItem } from "../types";
+import type { AppTheme, DownloadItem } from "../types";
 import {
   formatBytes,
   formatEta,
@@ -55,6 +55,7 @@ const STATUS_STYLE: Record<string, { label: string; cls: string }> = {
 export function PopupWindow({ downloadId }: PopupWindowProps) {
   const [item, setItem] = useState<DownloadItem | null>(null);
   const [theme, setTheme] = useState<"light" | "dark">("dark");
+  const [uiTheme, setUiTheme] = useState<AppTheme>("ios");
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -71,6 +72,12 @@ export function PopupWindow({ downloadId }: PopupWindowProps) {
         if (!active) return;
         setItem(dl);
         setTheme(settings.theme === "light" ? "light" : "dark");
+        const savedUi = settings.ui_theme as AppTheme | undefined;
+        setUiTheme(
+          savedUi && ["ios", "win11", "winxp", "win98", "winamp"].includes(savedUi)
+            ? savedUi
+            : "ios"
+        );
         setVibrancySupported(info.vibrancy_supported);
       })
       .catch((err) => {
@@ -86,9 +93,31 @@ export function PopupWindow({ downloadId }: PopupWindowProps) {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === "dark") root.classList.add("dark");
+    root.setAttribute("data-theme", uiTheme);
+    const shouldBeDark =
+      uiTheme === "winamp"
+        ? true
+        : uiTheme === "winxp" || uiTheme === "win98"
+          ? false
+          : theme === "dark";
+    if (shouldBeDark) root.classList.add("dark");
     else root.classList.remove("dark");
-  }, [theme]);
+  }, [theme, uiTheme]);
+
+  useEffect(() => {
+    let unlistenTheme: (() => void) | null = null;
+    api
+      .onThemeChanged((evt) => {
+        if (evt.ui_theme) setUiTheme(evt.ui_theme);
+        if (evt.theme) setTheme(evt.theme === "light" ? "light" : "dark");
+      })
+      .then((fn) => {
+        unlistenTheme = fn;
+      });
+    return () => {
+      unlistenTheme?.();
+    };
+  }, []);
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
@@ -185,11 +214,13 @@ export function PopupWindow({ downloadId }: PopupWindowProps) {
   const isRunning = item?.status === "downloading" || item?.status === "seeding";
   const badge = item ? STATUS_STYLE[item.status] ?? STATUS_STYLE.queued : null;
 
+  const isGlassTheme = uiTheme === "ios" || uiTheme === "win11";
+
   return (
     <div
       className="app-shell flex h-screen w-screen flex-col overflow-hidden rounded-xl"
       style={
-        !vibrancySupported
+        !vibrancySupported && isGlassTheme
           ? {
               background:
                 theme === "dark"
@@ -202,12 +233,19 @@ export function PopupWindow({ downloadId }: PopupWindowProps) {
       {/* Compact Draggable Header */}
       <header
         data-tauri-drag-region
-        className="flex h-10 shrink-0 select-none items-center justify-between border-b border-[var(--glass-border)] px-3"
+        className="app-titlebar flex h-10 shrink-0 select-none items-center justify-between border-b border-[var(--glass-border)] px-3"
       >
         <div
           data-tauri-drag-region
-          className="flex min-w-0 items-center gap-2 text-[12px] font-semibold text-[var(--text-primary)]"
+          className="app-titlebar-text flex min-w-0 items-center gap-2 text-[12px] font-semibold text-[var(--text-primary)]"
         >
+          <img
+            src="/app-icon.png"
+            alt="Icon"
+            data-tauri-drag-region
+            className="h-5 w-5 shrink-0 rounded-md"
+            draggable={false}
+          />
           <span className="truncate" data-tauri-drag-region>
             {item ? `${pct.toFixed(0)}% · ${item.filename}` : "Download Progress"}
           </span>
@@ -217,9 +255,9 @@ export function PopupWindow({ downloadId }: PopupWindowProps) {
             type="button"
             onClick={handleTogglePin}
             title={alwaysOnTop ? "Unpin window" : "Always on top"}
-            className={`flex h-7 w-7 items-center justify-center rounded-md transition ${
+            className={`win-btn flex h-7 w-7 items-center justify-center rounded-md transition ${
               alwaysOnTop
-                ? "bg-sky-500/20 text-sky-500 dark:text-sky-300"
+                ? "bg-purple-500/20 text-purple-500 dark:text-purple-300"
                 : "text-[var(--text-muted)] hover:bg-[var(--glass-bg-hover)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -233,7 +271,7 @@ export function PopupWindow({ downloadId }: PopupWindowProps) {
             type="button"
             onClick={() => api.windowControls.minimize()}
             aria-label="Minimize"
-            className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--glass-bg-hover)] hover:text-[var(--text-primary)]"
+            className="win-btn flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--glass-bg-hover)] hover:text-[var(--text-primary)]"
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
@@ -241,7 +279,7 @@ export function PopupWindow({ downloadId }: PopupWindowProps) {
             type="button"
             onClick={() => api.windowControls.close()}
             aria-label="Close"
-            className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-rose-500/85 hover:text-white"
+            className="win-btn-close flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-rose-500/85 hover:text-white"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -303,6 +341,7 @@ export function PopupWindow({ downloadId }: PopupWindowProps) {
                   label="Transfer rate"
                   value={isRunning ? formatSpeed(item.speed_bps) : "0 B/s"}
                   highlight={isRunning}
+                  lcd
                 />
                 <InfoRow
                   label="Time left"
@@ -315,6 +354,7 @@ export function PopupWindow({ downloadId }: PopupWindowProps) {
                         ? "Done"
                         : "—"
                   }
+                  lcd
                 />
                 <InfoRow
                   label="Resume capability"
@@ -426,16 +466,20 @@ function InfoRow({
   label,
   value,
   highlight = false,
+  lcd = false,
 }: {
   label: string;
   value: string;
   highlight?: boolean;
+  lcd?: boolean;
 }) {
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="text-[var(--text-muted)]">{label}</span>
       <span
         className={`truncate tabular-nums font-semibold ${
+          lcd ? "lcd-readout " : ""
+        }${
           highlight
             ? "text-emerald-600 dark:text-emerald-300"
             : "text-[var(--text-primary)]"

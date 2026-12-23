@@ -101,7 +101,7 @@ export function Sidebar({
               {activeConnections} threads
             </span>
           </div>
-          <div className="mt-1 tabular-nums text-[17px] font-semibold tracking-tight text-[var(--text-primary)]">
+          <div className="lcd-readout mt-1 tabular-nums text-[17px] font-semibold tracking-tight text-[var(--text-primary)]">
             {totalSpeedBps > 0 ? formatSpeed(totalSpeedBps) : "0.00 MB/s"}
           </div>
           {speedLimitEnabled && (

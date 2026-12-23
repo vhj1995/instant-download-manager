@@ -44,27 +44,23 @@ pub fn run() {
                 .expect("failed to initialize SQLite database");
 
             let settings = database.get_settings().unwrap_or_default();
-            let vibrancy_mode = settings
+            let ui_theme = settings
+                .get("ui_theme")
+                .cloned()
+                .unwrap_or_else(|| "ios".to_string());
+            let raw_vibrancy = settings
                 .get("vibrancy_mode")
                 .cloned()
                 .unwrap_or_else(|| "mica".to_string());
-            let is_dark = settings
-                .get("theme")
-                .map(|t| t == "dark")
-                .unwrap_or(true);
-            let minimize_to_tray = settings
-                .get("minimize_to_tray")
-                .map(|v| v != "false")
-                .unwrap_or(true);
-
-            if let Some(tray_state) = app.try_state::<TrayState>() {
-                tray_state
-                    .minimize_to_tray
-                    .store(minimize_to_tray, Ordering::Relaxed);
-            }
+            let vibrancy_mode = commands::effective_vibrancy_mode(&ui_theme, &raw_vibrancy);
+            let is_dark = match ui_theme.as_str() {
+                "winamp" => true,
+                "winxp" | "win98" => false,
+                _ => settings.get("theme").map(|t| t == "dark").unwrap_or(true),
+            };
 
             if let Some(window) = app.get_webview_window("main") {
-                commands::apply_window_vibrancy(&window, &vibrancy_mode, is_dark);
+                commands::apply_window_vibrancy(&window, vibrancy_mode, is_dark);
 
                 let launch_minimized = std::env::args().any(|a| a == "--minimized")
                     || settings
@@ -73,7 +69,7 @@ pub fn run() {
                         .unwrap_or(false)
                         && std::env::args().any(|a| a == "--startup");
                 if launch_minimized {
-                    if commands::is_vibrancy_supported() && minimize_to_tray {
+                    if commands::is_vibrancy_supported() {
                         let _ = window.hide();
                     } else {
                         let _ = window.minimize();
@@ -116,48 +112,25 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Pop-out progress windows close normally without shutting down or minimizing the main app
-            if window.label() != "main" {
-                return;
-            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
-                let (is_quitting, minimize_to_tray) = match app.try_state::<TrayState>() {
-                    Some(s) => (
-                        s.quitting.load(Ordering::Relaxed),
-                        s.minimize_to_tray.load(Ordering::Relaxed),
-                    ),
-                    None => (false, false),
-                };
+                let is_quitting = app
+                    .try_state::<TrayState>()
+                    .map(|s| s.quitting.load(Ordering::Relaxed))
+                    .unwrap_or(false);
 
                 if is_quitting {
                     return;
                 }
 
-                // Never lock SQLite inside WM_CLOSE — use cached AtomicBool!
-                if minimize_to_tray {
-                    api.prevent_close();
-                    // On virtual/software GPUs, minimize cleanly to taskbar/tray avoid VBoxWddm SW_HIDE hang
-                    if commands::is_vibrancy_supported() {
-                        let _ = window.hide();
-                    } else {
-                        let _ = window.minimize();
-                    }
+                // Closing any window always minimizes/hides to the system tray.
+                // The only way to exit the application is via System Tray -> Quit.
+                api.prevent_close();
+                // On virtual/software GPUs, minimize cleanly to avoid VBoxWddm SW_HIDE hang
+                if commands::is_vibrancy_supported() {
+                    let _ = window.hide();
                 } else {
-                    if let Some(s) = app.try_state::<TrayState>() {
-                        if s.quitting.swap(true, Ordering::Relaxed) {
-                            return;
-                        }
-                    }
-                    api.prevent_close();
-                    let handle = app.clone();
-                    let m = app.try_state::<Arc<DownloadManager>>().map(|s| Arc::clone(s.inner()));
-                    let v = app.try_state::<Arc<VideoManager>>().map(|s| Arc::clone(s.inner()));
-                    let t = app.try_state::<Arc<TorrentManager>>().map(|s| Arc::clone(s.inner()));
-                    tauri::async_runtime::spawn(async move {
-                        tray::graceful_shutdown(m, v, t).await;
-                        handle.exit(0);
-                    });
+                    let _ = window.minimize();
                 }
             }
         })

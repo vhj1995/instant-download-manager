@@ -1,8 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Instant Download Manager Free",
-  "version": "0.3.0",
+  "version": "0.4.1",
   "description": "Automatically intercepts browser downloads and hands them off to Instant Download Manager Free.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": [
     "downloads",
     "cookies",
@@ -18,6 +23,11 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Instant Download Manager Free"
+    "default_title": "Instant Download Manager Free",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
   }
 }

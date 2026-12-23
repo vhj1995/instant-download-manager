@@ -31,7 +31,7 @@ body {
   height: 180px;
   top: -60px;
   left: -40px;
-  background: rgba(56, 189, 248, 0.28);
+  background: rgba(168, 85, 247, 0.30);
 }
 
 .ambient-b {
@@ -64,18 +64,12 @@ body {
   gap: 9px;
 }
 
-.logo {
+.logo-img {
   width: 32px;
   height: 32px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #38bdf8, #6366f1);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 800;
-  font-size: 16px;
-  color: white;
-  box-shadow: 0 6px 16px rgba(56, 189, 248, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  border-radius: 8px;
+  display: block;
+  box-shadow: 0 6px 16px rgba(124, 58, 237, 0.42);
 }
 
 h1 {
@@ -190,8 +184,8 @@ input:focus {
 }
 
 .btn-primary {
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: linear-gradient(135deg, #9333ea, #6366f1);
   color: white;
   border-radius: 10px;
   padding: 7px 12px;
@@ -256,7 +250,7 @@ input:focus {
 }
 
 .switch input:checked + .slider {
-  background: linear-gradient(135deg, #38bdf8, #6366f1);
+  background: linear-gradient(135deg, #a855f7, #6366f1);
 }
 
 .switch input:checked + .slider::before {

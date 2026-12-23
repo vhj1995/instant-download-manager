@@ -8,16 +8,23 @@ use crate::models::{
 };
 use crate::startup;
 use crate::torrent::TorrentManager;
-use crate::tray::TrayState;
 use crate::video::VideoManager;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 static VIBRANCY_SAFE: OnceLock<bool> = OnceLock::new();
-static LAST_VIBRANCY: OnceLock<Mutex<Option<(String, bool)>>> = OnceLock::new();
+static LAST_VIBRANCY: OnceLock<Mutex<HashMap<String, (String, bool)>>> = OnceLock::new();
+
+/// Maps the selected UI theme + backdrop preference to the effective Windows DWM vibrancy mode.
+/// Retro opaque themes (`winxp`, `win98`, `winamp`) always disable Mica/Acrylic so solid skins look authentic.
+pub fn effective_vibrancy_mode<'a>(ui_theme: &str, vibrancy_mode: &'a str) -> &'a str {
+    match ui_theme {
+        "ios" | "win11" => vibrancy_mode,
+        _ => "none",
+    }
+}
 
 /// Detects virtualized / software display adapters (e.g. VirtualBox WDDM, VMware, Basic Display)
 /// where calling Win11 Mica/Acrylic DWM attributes on a transparent WebView2 window can freeze
@@ -79,15 +86,15 @@ pub fn apply_window_vibrancy(window: &WebviewWindow, mode: &str, is_dark: bool) 
         return false;
     }
 
-    // Deduplicate redundant calls so we never spam DwmSetWindowAttribute during startup/close
-    let state = LAST_VIBRANCY.get_or_init(|| Mutex::new(None));
+    // Deduplicate redundant calls per window label so we never spam DwmSetWindowAttribute
+    let state = LAST_VIBRANCY.get_or_init(|| Mutex::new(HashMap::new()));
     {
-        let mut last = state.lock().unwrap();
+        let mut map = state.lock().unwrap();
         let next = (mode.to_string(), is_dark);
-        if last.as_ref() == Some(&next) {
+        if map.get(window.label()) == Some(&next) {
             return true;
         }
-        *last = Some(next);
+        map.insert(window.label().to_string(), next);
     }
 
     match mode {
@@ -405,28 +412,37 @@ pub fn update_settings(
 ) -> Result<HashMap<String, String>, String> {
     let saved = db.update_settings(updates).map_err(|e| e.to_string())?;
 
-    // Sync cached tray behavior so CloseRequested never locks SQLite
-    if let Some(tray_state) = app.try_state::<TrayState>() {
-        let min_to_tray = saved
-            .get("minimize_to_tray")
-            .map(|v| v != "false")
-            .unwrap_or(true);
-        tray_state.minimize_to_tray.store(min_to_tray, Ordering::Relaxed);
-    }
-
     manager.sync_global_limit(&saved);
 
-    if let Some(window) = app.get_webview_window("main") {
-        let mode = saved
-            .get("vibrancy_mode")
-            .map(String::as_str)
-            .unwrap_or("mica");
-        let is_dark = saved
-            .get("theme")
-            .map(|t| t == "dark")
-            .unwrap_or(true);
-        apply_window_vibrancy(&window, mode, is_dark);
+    let ui_theme = saved
+        .get("ui_theme")
+        .map(String::as_str)
+        .unwrap_or("ios");
+    let raw_mode = saved
+        .get("vibrancy_mode")
+        .map(String::as_str)
+        .unwrap_or("mica");
+    let effective_mode = effective_vibrancy_mode(ui_theme, raw_mode);
+    let is_dark = match ui_theme {
+        "winamp" => true,
+        "winxp" | "win98" => false,
+        _ => saved.get("theme").map(|t| t == "dark").unwrap_or(true),
+    };
+
+    for (label, window) in app.webview_windows() {
+        if label == "main" || label.starts_with("popup-") {
+            apply_window_vibrancy(&window, effective_mode, is_dark);
+        }
     }
+
+    let _ = app.emit(
+        "theme-changed",
+        serde_json::json!({
+            "ui_theme": ui_theme,
+            "theme": saved.get("theme").map(String::as_str).unwrap_or("dark"),
+            "vibrancy_mode": raw_mode,
+        }),
+    );
 
     Ok(saved)
 }
@@ -500,12 +516,21 @@ pub async fn open_download_popup(
         .map_err(|e| format!("Failed to open progress window: {e}"))?;
 
     let settings = db.get_settings().unwrap_or_default();
-    let mode = settings
+    let ui_theme = settings
+        .get("ui_theme")
+        .map(String::as_str)
+        .unwrap_or("ios");
+    let raw_mode = settings
         .get("vibrancy_mode")
         .map(String::as_str)
         .unwrap_or("mica");
-    let is_dark = settings.get("theme").map(|t| t == "dark").unwrap_or(true);
-    let _ = apply_window_vibrancy(&win, mode, is_dark);
+    let effective_mode = effective_vibrancy_mode(ui_theme, raw_mode);
+    let is_dark = match ui_theme {
+        "winamp" => true,
+        "winxp" | "win98" => false,
+        _ => settings.get("theme").map(|t| t == "dark").unwrap_or(true),
+    };
+    let _ = apply_window_vibrancy(&win, effective_mode, is_dark);
 
     Ok(())
 }

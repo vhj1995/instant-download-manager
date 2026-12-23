@@ -10,14 +10,12 @@ use tokio::time::Duration;
 
 pub struct TrayState {
     pub quitting: AtomicBool,
-    pub minimize_to_tray: AtomicBool,
 }
 
 impl TrayState {
     pub fn new() -> Self {
         Self {
             quitting: AtomicBool::new(false),
-            minimize_to_tray: AtomicBool::new(true),
         }
     }
 }

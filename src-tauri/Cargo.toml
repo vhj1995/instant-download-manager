@@ -1,6 +1,6 @@
 [package]
 name = "instant-download-manager-free"
-version = "0.3.0"
+version = "0.4.1"
 license = "MIT"
 description = "Instant Download Manager Free — Fast, lightweight Windows download manager"
 authors = ["Instant Download Manager Free"]

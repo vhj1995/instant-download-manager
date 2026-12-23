@@ -14,6 +14,7 @@ import { api } from "./services/api";
 import type {
   AppInfo,
   AppSettingsMap,
+  AppTheme,
   ClipboardUrlEvent,
   CreateDownloadInput,
   CreateTorrentInput,
@@ -22,7 +23,6 @@ import type {
   DownloadQueue,
   SidebarSection,
   StartVideoDownloadInput,
-  VibrancyMode,
 } from "./types";
 import { parseSegments } from "./utils/format";
 
@@ -59,6 +59,7 @@ export function App() {
   const [queues, setQueues] = useState<DownloadQueue[]>([]);
   const [settings, setSettings] = useState<AppSettingsMap>({
     theme: "dark",
+    ui_theme: "ios",
     vibrancy_mode: "mica",
     default_save_path: "C:\\Downloads",
     default_connections: "8",
@@ -92,7 +93,12 @@ export function App() {
 
   const theme: "light" | "dark" =
     settings.theme === "light" ? "light" : "dark";
-  const vibrancyMode = (settings.vibrancy_mode || "mica") as VibrancyMode;
+  const uiTheme: AppTheme =
+    settings.ui_theme &&
+    ["ios", "win11", "winxp", "win98", "winamp"].includes(settings.ui_theme)
+      ? (settings.ui_theme as AppTheme)
+      : "ios";
+  const isGlassTheme = uiTheme === "ios" || uiTheme === "win11";
   const speedLimitEnabled = settings.global_speed_limit_enabled === "true";
   const speedLimitBps = Math.max(
     128 * 1024,
@@ -187,15 +193,22 @@ export function App() {
     };
   }, []);
 
-  // Apply Light/Dark class (Rust already applies native vibrancy on startup & settings save)
+  // Apply scoped data-theme + Light/Dark class (Rust dynamically updates native vibrancy)
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === "dark") {
+    root.setAttribute("data-theme", uiTheme);
+    const shouldBeDark =
+      uiTheme === "winamp"
+        ? true
+        : uiTheme === "winxp" || uiTheme === "win98"
+          ? false
+          : theme === "dark";
+    if (shouldBeDark) {
       root.classList.add("dark");
     } else {
       root.classList.remove("dark");
     }
-  }, [theme]);
+  }, [theme, uiTheme]);
 
   // Handlers
   const handleToggleTheme = useCallback(async () => {
@@ -416,7 +429,7 @@ export function App() {
     <div
       className="app-shell relative flex h-screen w-screen flex-col overflow-hidden rounded-xl"
       style={
-        appInfo?.vibrancy_supported === false
+        appInfo?.vibrancy_supported === false && isGlassTheme
           ? {
               background:
                 theme === "dark"
@@ -426,32 +439,34 @@ export function App() {
           : undefined
       }
     >
-      {/* Subtle Ambient Mesh Gradients behind Liquid Glass layers */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div
-          className={`absolute -left-24 -top-24 h-[420px] w-[420px] rounded-full blur-[95px] animate-mesh-drift-a ${
-            theme === "dark" ? "bg-sky-500/20" : "bg-sky-300/45"
-          }`}
-        />
-        <div
-          className={`absolute -right-20 top-1/4 h-[380px] w-[380px] rounded-full blur-[100px] animate-mesh-drift-b ${
-            theme === "dark" ? "bg-indigo-500/22" : "bg-indigo-300/40"
-          }`}
-        />
-        <div
-          className={`absolute bottom-[-120px] left-1/3 h-[360px] w-[420px] rounded-full blur-[100px] animate-mesh-drift-c ${
-            theme === "dark" ? "bg-emerald-500/14" : "bg-teal-200/45"
-          }`}
-        />
-      </div>
+      {/* Subtle Ambient Mesh Gradients behind iOS Liquid Glass only */}
+      {uiTheme === "ios" && (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div
+            className={`absolute -left-24 -top-24 h-[420px] w-[420px] rounded-full blur-[95px] animate-mesh-drift-a ${
+              theme === "dark" ? "bg-purple-500/20" : "bg-purple-300/40"
+            }`}
+          />
+          <div
+            className={`absolute -right-20 top-1/4 h-[380px] w-[380px] rounded-full blur-[100px] animate-mesh-drift-b ${
+              theme === "dark" ? "bg-indigo-500/22" : "bg-indigo-300/40"
+            }`}
+          />
+          <div
+            className={`absolute bottom-[-120px] left-1/3 h-[360px] w-[420px] rounded-full blur-[100px] animate-mesh-drift-c ${
+              theme === "dark" ? "bg-sky-500/14" : "bg-sky-200/40"
+            }`}
+          />
+        </div>
+      )}
 
-      {/* Custom Frameless Glass Titlebar */}
+      {/* Custom Frameless Titlebar */}
       <Titlebar
         theme={theme}
+        uiTheme={uiTheme}
         onToggleTheme={handleToggleTheme}
         totalSpeedBps={totalSpeedBps}
         activeCount={counts.active}
-        vibrancyMode={appInfo?.vibrancy_supported === false ? "glass" : vibrancyMode}
       />
 
       {/* Main Workspace */}
