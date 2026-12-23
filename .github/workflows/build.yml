@@ -76,37 +76,43 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-      - name: Update rolling `latest` Release (on push to main/master or manual run)
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') || github.event_name == 'workflow_dispatch'
+      - name: Publish/Update versioned GitHub Release (on push to main/master or manual run)
+        if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')) || github.event_name == 'workflow_dispatch'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "latest"
+          $version = (Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            throw "Could not read version from src-tauri/tauri.conf.json"
+          }
+          $tag = "v$version"
           $shortSha = "${{ github.sha }}".Substring(0, 7)
-          $title = "Latest Build ($shortSha)"
-          $notes = "Automated Windows x64 build from commit ``$shortSha``.`n`nIncludes:`n- Portable zip (with ``portable.flag``)`n- NSIS Setup installer (``.exe``)`n- MSI installer (``.msi``)`n- Chrome / Edge browser extension (``.zip``)"
+          $title = "v$version"
+          $notes = "Automated Windows x64 release build for ``$tag`` (commit ``$shortSha``).`n`nIncludes:`n- Portable zip (with ``portable.flag``)`n- NSIS Setup installer (``.exe``)`n- MSI installer (``.msi``)`n- Chrome / Edge browser extension (``.zip``)"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -f $tag
-          git push -f origin $tag
+          git tag -f $tag "${{ github.sha }}"
+          git push -f origin "refs/tags/$tag"
 
-          $files = Get-ChildItem "release-files" -File | ForEach-Object { $_.FullName }
-          $exists = $false
+          $files = @(Get-ChildItem "release-files" -File | ForEach-Object { $_.FullName })
+          if ($files.Count -eq 0) {
+            throw "No staged release files found in release-files/"
+          }
+
           gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) { $exists = $true }
-
-          if ($exists) {
+          if ($LASTEXITCODE -eq 0) {
             gh release edit $tag --title $title --notes $notes --latest
             gh release upload $tag @files --clobber
           } else {
-            gh release create $tag @files --title $title --notes $notes --latest
+            gh release create $tag @files --target "${{ github.sha }}" --title $title --notes $notes --latest
           }
 
       - name: Publish versioned GitHub Release (on version tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ github.ref_name }}
           files: release-files/*
           generate_release_notes: true

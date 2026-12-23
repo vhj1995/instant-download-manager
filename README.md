@@ -37,8 +37,8 @@ See [browser-extension/README.md](browser-extension/README.md) to load the unpac
 
 ## Automated GitHub Builds
 This repo includes [`.github/workflows/build.yml`](.github/workflows/build.yml):
-- **Every push to `main`/`master` (or manual run):** Automatically builds on `windows-latest`, uploads downloadable **Actions Artifacts** (retained 30 days), AND updates a single rolling **`latest` Release** on the GitHub **Releases** tab with all four files: portable `.zip` (with `portable.flag`), NSIS setup `.exe`, `.msi` installer, and `browser-extension.zip`.
-- **Version tags (e.g., `git tag v0.3.0 && git push --tags`):** Automatically publishes a permanent versioned GitHub Release with auto-generated notes.
+- **Every push to `main`/`master` (or manual run):** Automatically builds on `windows-latest`, uploads downloadable **Actions Artifacts** (retained 30 days), AND creates or updates the GitHub **Release** tagged and named with the app version from `src-tauri/tauri.conf.json` (e.g., `v0.3.0`) containing all four files: portable `.zip` (with `portable.flag`), NSIS setup `.exe`, `.msi` installer, and `browser-extension.zip`.
+- **Version tags (e.g., `git tag v0.4.0 && git push --tags`):** Automatically publishes a versioned GitHub Release named after the tag with auto-generated notes.
 
 ## License
 Licensed under the [MIT License](LICENSE).
