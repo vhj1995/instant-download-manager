@@ -12,7 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../services/api";
-import type { AppTheme, DownloadItem } from "../types";
+import { normalizeUiTheme, type AppTheme, type DownloadItem } from "../types";
 import {
   formatBytes,
   formatEta,
@@ -72,12 +72,7 @@ export function PopupWindow({ downloadId }: PopupWindowProps) {
         if (!active) return;
         setItem(dl);
         setTheme(settings.theme === "light" ? "light" : "dark");
-        const savedUi = settings.ui_theme as AppTheme | undefined;
-        setUiTheme(
-          savedUi && ["ios", "win11", "winxp", "win98", "winamp"].includes(savedUi)
-            ? savedUi
-            : "ios"
-        );
+        setUiTheme(normalizeUiTheme(settings.ui_theme));
         setVibrancySupported(info.vibrancy_supported);
       })
       .catch((err) => {
@@ -108,7 +103,7 @@ export function PopupWindow({ downloadId }: PopupWindowProps) {
     let unlistenTheme: (() => void) | null = null;
     api
       .onThemeChanged((evt) => {
-        if (evt.ui_theme) setUiTheme(evt.ui_theme);
+        if (evt.ui_theme) setUiTheme(normalizeUiTheme(evt.ui_theme));
         if (evt.theme) setTheme(evt.theme === "light" ? "light" : "dark");
       })
       .then((fn) => {
@@ -214,7 +209,8 @@ export function PopupWindow({ downloadId }: PopupWindowProps) {
   const isRunning = item?.status === "downloading" || item?.status === "seeding";
   const badge = item ? STATUS_STYLE[item.status] ?? STATUS_STYLE.queued : null;
 
-  const isGlassTheme = uiTheme === "ios" || uiTheme === "win11";
+  const isGlassTheme =
+    uiTheme === "ios" || uiTheme === "win11" || uiTheme === "crystal-glass";
 
   return (
     <div

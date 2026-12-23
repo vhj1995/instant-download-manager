@@ -1,10 +1,10 @@
 {
   "name": "instant-download-manager-free",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.5.0",
   "license": "MIT",
   "type": "module",
-  "description": "Instant Download Manager Free — Fast, lightweight Windows download manager with iOS Liquid Glass UI",
+  "description": "Instant Download Manager Free — Fast, lightweight Windows download manager with Liquid Glass UI",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",

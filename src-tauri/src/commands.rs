@@ -17,10 +17,25 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, Webvi
 static VIBRANCY_SAFE: OnceLock<bool> = OnceLock::new();
 static LAST_VIBRANCY: OnceLock<Mutex<HashMap<String, (String, bool)>>> = OnceLock::new();
 
+/// Normalizes legacy or trademark-safe theme IDs to the canonical CSS `data-theme` value.
+pub fn normalize_ui_theme(raw: &str) -> &str {
+    match raw.trim().to_lowercase().as_str() {
+        "ios" | "liquid-glass" => "ios",
+        "win11" | "modern-fluent" => "win11",
+        "crystal-glass" => "crystal-glass",
+        "winxp" | "luna-blue" => "winxp",
+        "win98" | "retro-98" => "win98",
+        "winamp" | "amped-retro" => "winamp",
+        _ => "ios",
+    }
+}
+
 /// Maps the selected UI theme + backdrop preference to the effective Windows DWM vibrancy mode.
-/// Retro opaque themes (`winxp`, `win98`, `winamp`) always disable Mica/Acrylic so solid skins look authentic.
+/// Crystal Glass enables native Acrylic/Blur vibrancy; retro opaque themes (`winxp`, `win98`, `winamp`)
+/// always disable Mica/Acrylic so solid skins look authentic.
 pub fn effective_vibrancy_mode<'a>(ui_theme: &str, vibrancy_mode: &'a str) -> &'a str {
-    match ui_theme {
+    match normalize_ui_theme(ui_theme) {
+        "crystal-glass" => "acrylic",
         "ios" | "win11" => vibrancy_mode,
         _ => "none",
     }
@@ -414,10 +429,12 @@ pub fn update_settings(
 
     manager.sync_global_limit(&saved);
 
-    let ui_theme = saved
-        .get("ui_theme")
-        .map(String::as_str)
-        .unwrap_or("ios");
+    let ui_theme = normalize_ui_theme(
+        saved
+            .get("ui_theme")
+            .map(String::as_str)
+            .unwrap_or("ios"),
+    );
     let raw_mode = saved
         .get("vibrancy_mode")
         .map(String::as_str)
@@ -516,10 +533,12 @@ pub async fn open_download_popup(
         .map_err(|e| format!("Failed to open progress window: {e}"))?;
 
     let settings = db.get_settings().unwrap_or_default();
-    let ui_theme = settings
-        .get("ui_theme")
-        .map(String::as_str)
-        .unwrap_or("ios");
+    let ui_theme = normalize_ui_theme(
+        settings
+            .get("ui_theme")
+            .map(String::as_str)
+            .unwrap_or("ios"),
+    );
     let raw_mode = settings
         .get("vibrancy_mode")
         .map(String::as_str)

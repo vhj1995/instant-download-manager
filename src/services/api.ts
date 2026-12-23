@@ -17,6 +17,7 @@ import type {
   ThemeChangedEvent,
   TorrentInspectResult,
   TorrentPeerStats,
+  TorrentWizardEvent,
   VibrancyMode,
   VideoMetadata,
   VideoToolsStatus,
@@ -98,7 +99,7 @@ export const api = {
     if (isTauri()) return invoke<AppInfo>("get_app_info");
     return {
       name: "Instant Download Manager Free",
-      version: "0.4.1",
+      version: "0.5.0",
       db_path: "%APPDATA%\\com.instantdownloadmanager.free\\instant_dm.db",
       portable_mode: false,
       default_downloads_dir: "C:\\Downloads",
@@ -509,6 +510,15 @@ export const api = {
   ): Promise<UnlistenFn> {
     if (!isTauri()) return () => {};
     return listen<ThemeChangedEvent>("theme-changed", (e) => {
+      handler(e.payload);
+    });
+  },
+
+  async onTorrentWizardRequested(
+    handler: (event: TorrentWizardEvent) => void
+  ): Promise<UnlistenFn> {
+    if (!isTauri()) return () => {};
+    return listen<TorrentWizardEvent>("torrent-wizard-requested", (e) => {
       handler(e.payload);
     });
   },

@@ -21,7 +21,8 @@ export function Titlebar({
 }: TitlebarProps) {
   const [maximized, setMaximized] = useState(false);
   const runningInTauri = isTauri();
-  const supportsLightDark = uiTheme === "ios" || uiTheme === "win11";
+  const supportsLightDark =
+    uiTheme === "ios" || uiTheme === "win11" || uiTheme === "crystal-glass";
 
   useEffect(() => {
     if (!runningInTauri) return;

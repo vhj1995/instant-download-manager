@@ -1,9 +1,9 @@
 # Instant Download Manager Free
 
-A fast, lightweight Windows 11/10 Download Manager inspired by Mister Download Manager, built with **Tauri v2 (Rust)**, **React + TypeScript + Tailwind CSS**, and **local SQLite** (`rusqlite`, portable-friendly). Features **5 selectable full-app themes** (defaulting to **iOS Liquid Glass** over native **Windows 11 Mica/Acrylic vibrancy**), **IDM-style pop-out progress windows**, **Torrents**, **`yt-dlp` setup wizard**, and a **Chrome/Edge extension**.
+A fast, lightweight Windows 11/10 Download Manager inspired by Mister Download Manager, built with **Tauri v2 (Rust)**, **React + TypeScript + Tailwind CSS**, and **local SQLite** (`rusqlite`, portable-friendly). Features **6 selectable full-app themes** (defaulting to **Liquid Glass** over native **Mica/Acrylic vibrancy**), **IDM-style pop-out progress windows**, **pre-download Torrent file-selection wizard**, **`yt-dlp` setup wizard**, and a **Chrome/Edge extension**.
 
-## Current Status: All 5 Phases Complete (`v0.4.1`)
-- **Phase 1 — UI, Vibrancy & SQLite:** Frameless transparent window with Windows 11 Mica (Acrylic fallback), adaptive Light/Dark Liquid Glass UI, segmented progress bars, and portable-friendly SQLite (`downloads`, `queues`, `settings`). Place an empty `portable.flag` beside the `.exe` to store data in `./data/instant_dm.db`.
+## Current Status: All 6 Phases Complete (`v0.5.0`)
+- **Phase 1 — UI, Vibrancy & SQLite:** Frameless transparent window with Mica (Acrylic fallback), adaptive Light/Dark Liquid Glass UI, segmented progress bars, and portable-friendly SQLite (`downloads`, `queues`, `settings`). Place an empty `portable.flag` beside the `.exe` to store data in `./data/instant_dm.db`.
 - **Phase 2 — Multi-Threaded HTTP Engine, Limiter, Queues & Tray:** 1–16 parallel Range streams (`reqwest` + `tokio`) with single-stream fallback, resumable chunk offsets across restarts, exponential backoff retry, throttled 250ms events, token-bucket global/queue/per-file speed limiters, scheduled queues, toggleable clipboard monitor, system tray, and native toast notifications.
 - **Phase 3 — Video (`yt-dlp`), Torrents (`librqbit`) & Browser Extension:**
   - Managed `yt-dlp` wrapper (`src-tauri/src/video.rs`) with video URL detection, resolution/format picker (1080p MP4, 720p, Audio Only, direct formats), console-free Windows execution, live progress streaming under **Videos**, and child-process cleanup on pause/exit.
@@ -18,17 +18,21 @@ A fast, lightweight Windows 11/10 Download Manager inspired by Mister Download M
   - **3-step `yt-dlp` Setup Wizard** (`src/components/YtDlpWizardModal.tsx`): auto-detects `yt-dlp` and optional `ffmpeg`, supports **one-click GitHub download** with progress bar or manual browse, verifies via `--version`, and saves the path to SQLite. Triggered automatically when pasting a video URL while `yt-dlp` is missing.
   - **Persistent settings & Windows startup:** All preferences persist in SQLite; **Launch on Windows Startup** (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) with optional **Start minimized to tray** (`--minimized`).
   - **Always minimize to tray on close:** Closing any window (`main` or pop-out) always minimizes/hides it to the system tray (preserving the VirtualBox `minimize()` workaround). Exiting the app is only possible via **System Tray → Quit**.
-- **Phase 5 — 5-Theme Engine, Purple Branding, Clean Titlebar & Upgradeable Installer:**
+- **Phase 5 — Theme Engine, Purple Branding, Clean Titlebar & Upgradeable Installer:**
   - **Clean titlebar:** Removed vibrancy/backdrop indicator badges (`MICA`, `Acrylic`, etc.) from main and pop-out headers; shows only the purple app icon and app name.
-  - **5 full-app themes** (scoped `data-theme`, persisted to SQLite, live-synced to open pop-out windows via `theme-changed`):
-    1. **iOS (Default):** Liquid Glass frosted UI with ambient mesh gradients and Mica/Acrylic vibrancy.
-    2. **Win11:** Authentic Windows 11 Fluent Design with native Mica backdrop and crisp subtle rounding.
-    3. **WinXP Luna:** Classic glossy blue gradient titlebar, red close button, `#ECE9D8` beige surfaces, glossy green primary button, and Tahoma typography.
-    4. **Win98 Classic:** Beveled `#C0C0C0` grey 3D UI, navy titlebar, sharp square corners, and classic navy progress blocks.
-    5. **Winamp:** Dark gunmetal metallic skin with glowing `#00FF00` neon green LCD digital readouts for speed/ETA and amber/green segmented progress bars.
-  - **Dynamic native vibrancy:** Rust enables Mica/Acrylic for `iOS` and `Win11`, and clears vibrancy for opaque retro themes (`WinXP Luna`, `Win98 Classic`, `Winamp`) with per-window deduplication.
   - **Purple branding everywhere:** New violet-to-purple vector SVG icon (`src-tauri/icons/app-icon.svg`) generated with `tauri icon` and applied across main/pop-out titlebars, taskbar, system tray, Windows installer `.ico`, and browser extension (`16×16`, `48×48`, `128×128`).
   - **Upgrade-friendly Windows installer:** Fixed WiX `upgradeCode` for MSI and NSIS `currentUser` LZMA configuration so re-running the installer upgrades in place while preserving SQLite history and settings.
+- **Phase 6 (`v0.5.0`) — Crystal Glass Theme, Safe Theme Names & Torrent Setup Wizard:**
+  - **6 trademark-safe themes** (scoped `data-theme`, persisted to SQLite with backward-compatible mapping, live-synced to open pop-out windows via `theme-changed`):
+    1. **Liquid Glass (Default):** Frosted translucent glass UI with ambient mesh gradients and Mica/Acrylic vibrancy.
+    2. **Modern Fluent:** Calm minimal design with native Mica backdrop and crisp subtle rounding.
+    3. **Crystal Glass:** Glossy late-2000s desktop glass with diagonal sheen, glowing window buttons, red close glow, emerald progress bar, and Acrylic blur vibrancy.
+    4. **Luna Blue:** Classic glossy blue gradient titlebar, red close button, `#ECE9D8` beige surfaces, glossy green primary button, and Tahoma typography.
+    5. **Retro 98:** Beveled `#C0C0C0` grey 3D UI, navy titlebar, sharp square corners, and classic navy progress blocks.
+    6. **Amped Retro:** Dark gunmetal metallic skin with glowing `#00FF00` neon green LCD digital readouts for speed/ETA and amber/green segmented progress bars.
+  - **Dynamic native vibrancy:** Rust enables Mica/Acrylic for **Liquid Glass**, **Modern Fluent**, and **Crystal Glass** (Acrylic), and clears vibrancy for opaque retro themes (**Luna Blue**, **Retro 98**, **Amped Retro**) with per-window deduplication.
+  - **Pre-download Torrent & Magnet Setup Wizard** (`src/components/TorrentWizardModal.tsx`): Intercepts `.torrent` files and `magnet:` links (from Add URL, Clipboard Toast, Torrents tab, and browser extension) to fetch metadata via `librqbit` (`list_only: true`, with Cancel & 60s timeout), show a scrollable file checklist with live **Total Selected Size**, Select All / Deselect All, save folder picker, and **Disable seeding after download completes** — downloading **only** the checked files via `only_files`.
+  - **Tray restore refinement:** Left-click/double-click tray icon or **Show** calls `unminimize()`, `show()`, and `set_focus()`.
 
 ## Prerequisites (Windows)
 - **Node.js LTS** (`v26.15.1` installed to `%LOCALAPPDATA%\Programs\nodejs`)
@@ -56,7 +60,7 @@ See [browser-extension/README.md](browser-extension/README.md) to load the unpac
 
 ## Automated GitHub Builds
 This repo includes [`.github/workflows/build.yml`](.github/workflows/build.yml):
-- **Every push to `main`/`master` (or manual run):** Automatically builds on `windows-latest`, uploads downloadable **Actions Artifacts** (retained 30 days), AND creates or updates the GitHub **Release** tagged and named with the app version from `src-tauri/tauri.conf.json` (e.g., `v0.4.1`) containing all four files: portable `.zip` (with `portable.flag`), NSIS setup `.exe`, `.msi` installer, and `browser-extension.zip`.
+- **Every push to `main`/`master` (or manual run):** Automatically builds on `windows-latest`, uploads downloadable **Actions Artifacts** (retained 30 days), AND creates or updates the GitHub **Release** tagged and named with the app version from `src-tauri/tauri.conf.json` (e.g., `v0.5.0`) containing all four files: portable `.zip` (with `portable.flag`), NSIS setup `.exe`, `.msi` installer, and `browser-extension.zip`.
 - **Version tags (e.g., `git tag v0.4.0 && git push --tags`):** Automatically publishes a versioned GitHub Release named after the tag with auto-generated notes.
 
 ## License

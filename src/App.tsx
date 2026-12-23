@@ -9,22 +9,24 @@ import { Sidebar } from "./components/Sidebar";
 import { Titlebar } from "./components/Titlebar";
 import { TopActionBar } from "./components/TopActionBar";
 import { TorrentsView } from "./components/TorrentsView";
+import { TorrentWizardModal } from "./components/TorrentWizardModal";
 import { YtDlpWizardModal } from "./components/YtDlpWizardModal";
 import { api } from "./services/api";
-import type {
-  AppInfo,
-  AppSettingsMap,
-  AppTheme,
-  ClipboardUrlEvent,
-  CreateDownloadInput,
-  CreateTorrentInput,
-  DownloadCategory,
-  DownloadItem,
-  DownloadQueue,
-  SidebarSection,
-  StartVideoDownloadInput,
+import {
+  normalizeUiTheme,
+  type AppInfo,
+  type AppSettingsMap,
+  type AppTheme,
+  type ClipboardUrlEvent,
+  type CreateDownloadInput,
+  type CreateTorrentInput,
+  type DownloadCategory,
+  type DownloadItem,
+  type DownloadQueue,
+  type SidebarSection,
+  type StartVideoDownloadInput,
 } from "./types";
-import { parseSegments } from "./utils/format";
+import { isTorrentSource, parseSegments } from "./utils/format";
 
 const SECTION_TITLES: Record<SidebarSection, { title: string; subtitle: string }> = {
   all: {
@@ -82,7 +84,14 @@ export function App() {
   const [clipboardEvent, setClipboardEvent] = useState<ClipboardUrlEvent | null>(null);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [torrentWizardOpen, setTorrentWizardOpen] = useState(false);
+  const [torrentWizardSource, setTorrentWizardSource] = useState("");
   const [actionToast, setActionToast] = useState<string | null>(null);
+
+  const openTorrentWizard = useCallback((source = "") => {
+    setTorrentWizardSource(source);
+    setTorrentWizardOpen(true);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setActionToast(msg);
@@ -93,12 +102,9 @@ export function App() {
 
   const theme: "light" | "dark" =
     settings.theme === "light" ? "light" : "dark";
-  const uiTheme: AppTheme =
-    settings.ui_theme &&
-    ["ios", "win11", "winxp", "win98", "winamp"].includes(settings.ui_theme)
-      ? (settings.ui_theme as AppTheme)
-      : "ios";
-  const isGlassTheme = uiTheme === "ios" || uiTheme === "win11";
+  const uiTheme: AppTheme = normalizeUiTheme(settings.ui_theme);
+  const isGlassTheme =
+    uiTheme === "ios" || uiTheme === "win11" || uiTheme === "crystal-glass";
   const speedLimitEnabled = settings.global_speed_limit_enabled === "true";
   const speedLimitBps = Math.max(
     128 * 1024,
@@ -150,6 +156,7 @@ export function App() {
     let unlistenProgress: (() => void) | null = null;
     let unlistenClipboard: (() => void) | null = null;
     let unlistenCreated: (() => void) | null = null;
+    let unlistenTorrentWizard: (() => void) | null = null;
 
     api.onDownloadProgress((evt) => {
       setDownloads((prev) => {
@@ -186,10 +193,20 @@ export function App() {
       unlistenCreated = fn;
     });
 
+    api.onTorrentWizardRequested((evt) => {
+      if (evt.source) {
+        setTorrentWizardSource(evt.source);
+        setTorrentWizardOpen(true);
+      }
+    }).then((fn) => {
+      unlistenTorrentWizard = fn;
+    });
+
     return () => {
       unlistenProgress?.();
       unlistenClipboard?.();
       unlistenCreated?.();
+      unlistenTorrentWizard?.();
     };
   }, []);
 
@@ -343,6 +360,10 @@ export function App() {
   const handleQuickAddClipboard = useCallback(
     async (evt: ClipboardUrlEvent) => {
       setClipboardEvent(null);
+      if (isTorrentSource(evt.url) || evt.category === "torrents") {
+        openTorrentWizard(evt.url);
+        return;
+      }
       await handleCreateDownload({
         url: evt.url,
         filename: evt.filename,
@@ -354,14 +375,28 @@ export function App() {
         start_immediately: defaultAutoStart,
       });
     },
-    [handleCreateDownload, defaultSavePath, queues, defaultConnections, defaultAutoStart]
+    [
+      handleCreateDownload,
+      openTorrentWizard,
+      defaultSavePath,
+      queues,
+      defaultConnections,
+      defaultAutoStart,
+    ]
   );
 
-  const handleCustomizeClipboard = useCallback((evt: ClipboardUrlEvent) => {
-    setClipboardEvent(null);
-    setModalPrefill(evt);
-    setAddModalOpen(true);
-  }, []);
+  const handleCustomizeClipboard = useCallback(
+    (evt: ClipboardUrlEvent) => {
+      setClipboardEvent(null);
+      if (isTorrentSource(evt.url) || evt.category === "torrents") {
+        openTorrentWizard(evt.url);
+        return;
+      }
+      setModalPrefill(evt);
+      setAddModalOpen(true);
+    },
+    [openTorrentWizard]
+  );
 
   // Derived metrics & filters
   const counts = useMemo<Record<SidebarSection, number>>(
@@ -439,7 +474,7 @@ export function App() {
           : undefined
       }
     >
-      {/* Subtle Ambient Mesh Gradients behind iOS Liquid Glass only */}
+      {/* Subtle Ambient Mesh Gradients behind Liquid Glass only */}
       {uiTheme === "ios" && (
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           <div
@@ -515,14 +550,7 @@ export function App() {
                 showSegmentDetails={showSegmentDetails}
                 disableSeedingAfterComplete={disableSeedingAfterComplete}
                 onToggleGlobalDisableSeeding={handleToggleGlobalDisableSeeding}
-                onAddTorrent={() => {
-                  setModalPrefill({
-                    url: "magnet:?xt=urn:btih:",
-                    filename: "torrent-download",
-                    category: "torrents",
-                  });
-                  setAddModalOpen(true);
-                }}
+                onAddTorrent={() => openTorrentWizard("")}
                 onTogglePause={handleTogglePause}
                 onDelete={handleDelete}
                 onUpdateSpeedLimit={handleUpdateSpeedLimit}
@@ -630,11 +658,24 @@ export function App() {
         disableSeedingDefault={disableSeedingAfterComplete}
         ytdlpAvailable={ytdlpAvailable}
         onOpenYtDlpWizard={() => setWizardOpen(true)}
+        onOpenTorrentWizard={openTorrentWizard}
         queues={queues}
         prefill={modalPrefill}
         onSubmitHttp={handleCreateDownload}
         onSubmitVideo={handleStartVideo}
         onSubmitTorrent={handleStartTorrent}
+      />
+      <TorrentWizardModal
+        isOpen={torrentWizardOpen}
+        initialSource={torrentWizardSource}
+        defaultSavePath={defaultSavePath}
+        disableSeedingDefault={disableSeedingAfterComplete}
+        queues={queues}
+        onClose={() => {
+          setTorrentWizardOpen(false);
+          setTorrentWizardSource("");
+        }}
+        onStartTorrent={handleStartTorrent}
       />
       <SettingsModal
         isOpen={settingsModalOpen}

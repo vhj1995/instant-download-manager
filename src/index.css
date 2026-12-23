@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 /* ============================================================================
-   Theme 1: iOS Liquid Glass (Default)
+   Theme 1: Liquid Glass (Default)
    ============================================================================ */
 :root,
 [data-theme="ios"] {
@@ -245,7 +245,7 @@ input[type="range"].glass-range::-webkit-slider-thumb {
 }
 
 /* ============================================================================
-   Theme 2: Windows 11 Fluent Design (Mica backdrop, subtle rounded corners)
+   Theme 2: Modern Fluent (Mica backdrop, subtle rounded corners)
    ============================================================================ */
 [data-theme="win11"] {
   --glass-bg: rgba(255, 255, 255, 0.78);
@@ -343,7 +343,282 @@ input[type="range"].glass-range::-webkit-slider-thumb {
 }
 
 /* ============================================================================
-   Theme 3: Windows XP Luna Blue (Classic glossy blue titlebar & #ECE9D8 beige)
+   Theme 3: Crystal Glass (Glossy late-2000s desktop glass & emerald sheen)
+   ============================================================================ */
+[data-theme="crystal-glass"] {
+  --glass-bg: rgba(236, 246, 255, 0.62);
+  --glass-bg-strong: rgba(238, 247, 255, 0.84);
+  --glass-bg-subtle: rgba(255, 255, 255, 0.45);
+  --glass-bg-hover: rgba(219, 240, 255, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.85);
+  --glass-specular: rgba(255, 255, 255, 0.96);
+  --glass-shadow:
+    0 12px 30px -10px rgba(15, 62, 110, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 0 0 1px rgba(125, 195, 245, 0.35);
+  --glass-shadow-sm:
+    0 5px 14px -6px rgba(15, 62, 110, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --text-primary: #0f253d;
+  --text-secondary: #244566;
+  --text-muted: #4b6d8f;
+  --track-bg: rgba(16, 48, 78, 0.14);
+  --surface-canvas: rgba(176, 214, 244, 0.56);
+  --accent-glow: rgba(56, 189, 248, 0.42);
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+[data-theme="crystal-glass"].dark {
+  --glass-bg: rgba(22, 46, 72, 0.52);
+  --glass-bg-strong: rgba(18, 38, 60, 0.78);
+  --glass-bg-subtle: rgba(255, 255, 255, 0.08);
+  --glass-bg-hover: rgba(120, 200, 255, 0.18);
+  --glass-border: rgba(200, 232, 255, 0.38);
+  --glass-specular: rgba(255, 255, 255, 0.46);
+  --glass-shadow:
+    0 18px 40px -12px rgba(0, 12, 28, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 0 1px rgba(180, 226, 255, 0.45);
+  --glass-shadow-sm:
+    0 8px 20px -8px rgba(0, 12, 28, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  --text-primary: #f2f8ff;
+  --text-secondary: #cfe5fa;
+  --text-muted: #98bcdb;
+  --track-bg: rgba(0, 16, 32, 0.45);
+  --surface-canvas: rgba(18, 42, 68, 0.52);
+  --accent-glow: rgba(56, 189, 248, 0.45);
+}
+
+[data-theme="crystal-glass"] .app-shell {
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.55),
+    inset 0 1px 16px rgba(255, 255, 255, 0.25);
+  background:
+    linear-gradient(
+      125deg,
+      rgba(255, 255, 255, 0.28) 0%,
+      rgba(255, 255, 255, 0.04) 24%,
+      transparent 40%,
+      rgba(165, 222, 255, 0.14) 58%,
+      rgba(255, 255, 255, 0.02) 75%
+    ),
+    var(--surface-canvas);
+}
+
+[data-theme="crystal-glass"] .app-titlebar {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.52) 0%,
+      rgba(198, 232, 255, 0.32) 48%,
+      rgba(110, 178, 232, 0.24) 50%,
+      rgba(155, 212, 250, 0.30) 100%
+    );
+  border-bottom: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+[data-theme="crystal-glass"].dark .app-titlebar {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.26) 0%,
+      rgba(105, 175, 230, 0.16) 49%,
+      rgba(20, 62, 102, 0.28) 51%,
+      rgba(48, 118, 178, 0.22) 100%
+    );
+  border-bottom: 1px solid rgba(186, 228, 255, 0.28);
+}
+
+[data-theme="crystal-glass"] .win-btn {
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 5px;
+  height: 24px;
+  width: 30px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.52) 0%,
+    rgba(255, 255, 255, 0.18) 49%,
+    rgba(130, 195, 245, 0.18) 51%,
+    rgba(200, 232, 255, 0.32) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 1px 3px rgba(0, 32, 64, 0.2);
+}
+
+[data-theme="crystal-glass"] .win-btn:hover {
+  background: linear-gradient(
+    180deg,
+    rgba(224, 246, 255, 0.85) 0%,
+    rgba(125, 208, 255, 0.55) 50%,
+    rgba(56, 168, 245, 0.65) 51%,
+    rgba(140, 218, 255, 0.78) 100%
+  );
+  box-shadow:
+    0 0 12px rgba(56, 189, 248, 0.75),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  color: #0b2440;
+}
+
+[data-theme="crystal-glass"] .win-btn-close {
+  border: 1px solid rgba(255, 210, 205, 0.85);
+  border-radius: 5px;
+  height: 24px;
+  width: 38px;
+  color: #ffffff;
+  background: linear-gradient(
+    180deg,
+    #f09080 0%,
+    #e05844 48%,
+    #b82716 50%,
+    #d63b28 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 1px 4px rgba(120, 12, 0, 0.4);
+}
+
+[data-theme="crystal-glass"] .win-btn-close:hover {
+  background: linear-gradient(
+    180deg,
+    #ffa898 0%,
+    #f0604a 48%,
+    #d02410 50%,
+    #ee4430 100%
+  );
+  box-shadow:
+    0 0 14px rgba(244, 63, 94, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+
+[data-theme="crystal-glass"] .glass-panel,
+[data-theme="crystal-glass"] .glass-panel-strong {
+  border-radius: 10px;
+  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  box-shadow:
+    var(--glass-shadow),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.42);
+}
+
+[data-theme="crystal-glass"] .glass-card {
+  border-radius: 8px;
+  backdrop-filter: blur(18px) saturate(175%);
+  -webkit-backdrop-filter: blur(18px) saturate(175%);
+}
+
+[data-theme="crystal-glass"] .glass-card:hover {
+  border-color: rgba(56, 189, 248, 0.72);
+  box-shadow:
+    0 6px 18px -6px rgba(14, 116, 180, 0.35),
+    0 0 0 1px rgba(125, 211, 252, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+[data-theme="crystal-glass"] .glass-pill {
+  border-radius: 6px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.62) 0%,
+    rgba(232, 245, 255, 0.32) 49%,
+    rgba(195, 224, 248, 0.28) 51%,
+    rgba(225, 242, 255, 0.42) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+[data-theme="crystal-glass"].dark .glass-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.08) 49%,
+    rgba(18, 52, 86, 0.22) 51%,
+    rgba(60, 130, 190, 0.16) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+
+[data-theme="crystal-glass"] .glass-pill:hover {
+  border-color: rgba(56, 189, 248, 0.78);
+  box-shadow:
+    0 0 10px rgba(56, 189, 248, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+[data-theme="crystal-glass"] .glass-btn-primary {
+  border-radius: 6px;
+  background: linear-gradient(
+    180deg,
+    #70d6ff 0%,
+    #2ca8ee 48%,
+    #0e72b8 50%,
+    #1c90da 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  color: #ffffff;
+  text-shadow: 0 1px 1px rgba(0, 32, 64, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.82),
+    0 3px 10px rgba(14, 114, 184, 0.35);
+}
+
+[data-theme="crystal-glass"] .sidebar-active {
+  border-radius: 6px;
+  background: linear-gradient(
+    180deg,
+    rgba(186, 230, 253, 0.72) 0%,
+    rgba(125, 211, 252, 0.38) 50%,
+    rgba(56, 189, 248, 0.36) 100%
+  );
+  border: 1px solid rgba(56, 189, 248, 0.75);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 0 10px rgba(56, 189, 248, 0.25);
+}
+
+[data-theme="crystal-glass"] .progress-track {
+  background: linear-gradient(180deg, rgba(16, 38, 58, 0.25), rgba(255, 255, 255, 0.3));
+  border: 1px solid rgba(108, 138, 168, 0.65);
+  border-radius: 4px;
+  box-shadow: inset 0 1px 2px rgba(0, 20, 40, 0.25);
+}
+
+[data-theme="crystal-glass"] .progress-seg-bg {
+  border-radius: 2px;
+}
+
+[data-theme="crystal-glass"] .progress-fill-active,
+[data-theme="crystal-glass"] .progress-fill-complete {
+  background: linear-gradient(
+    180deg,
+    #b7f8b0 0%,
+    #3ad84c 46%,
+    #0aa924 50%,
+    #28c83c 100%
+  );
+  border-radius: 2px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    0 0 10px rgba(34, 197, 94, 0.55);
+}
+
+[data-theme="crystal-glass"] .progress-fill-paused {
+  background: linear-gradient(
+    180deg,
+    #fef08a 0%,
+    #f59e0b 48%,
+    #d97706 50%,
+    #fbbf24 100%
+  );
+  border-radius: 2px;
+}
+
+/* ============================================================================
+   Theme 4: Luna Blue (Classic glossy blue titlebar & #ECE9D8 beige)
    ============================================================================ */
 [data-theme="winxp"] {
   color-scheme: light;
@@ -550,7 +825,7 @@ input[type="range"].glass-range::-webkit-slider-thumb {
 }
 
 /* ============================================================================
-   Theme 4: Windows 98 Classic (Beveled #C0C0C0 grey, navy titlebar, square)
+   Theme 5: Retro 98 (Beveled #C0C0C0 grey, navy titlebar, square)
    ============================================================================ */
 [data-theme="win98"] {
   color-scheme: light;
@@ -753,7 +1028,7 @@ input[type="range"].glass-range::-webkit-slider-thumb {
 }
 
 /* ============================================================================
-   Theme 5: Winamp Classic Retro (Gunmetal beveled + neon green #00FF00 LCD)
+   Theme 6: Amped Retro (Gunmetal beveled + neon green #00FF00 LCD)
    ============================================================================ */
 [data-theme="winamp"] {
   color-scheme: dark;

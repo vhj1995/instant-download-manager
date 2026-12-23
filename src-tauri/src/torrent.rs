@@ -62,16 +62,21 @@ impl TorrentManager {
         let trimmed = source.trim();
         let add_source = build_add_torrent(trimmed)?;
 
-        let resp = session
-            .add_torrent(
+        let resp = tokio::time::timeout(
+            Duration::from_secs(60),
+            session.add_torrent(
                 add_source,
                 Some(AddTorrentOptions {
                     list_only: true,
                     ..Default::default()
                 }),
-            )
-            .await
-            .map_err(|e| format!("Failed to inspect torrent: {e}"))?;
+            ),
+        )
+        .await
+        .map_err(|_| {
+            "Timed out fetching torrent metadata from peers (60s). Please check trackers/connectivity and try again.".to_string()
+        })?
+        .map_err(|e| format!("Failed to inspect torrent: {e}"))?;
 
         match resp {
             AddTorrentResponse::ListOnly(list) => {
@@ -113,12 +118,30 @@ impl TorrentManager {
                     .iter()
                     .map(|u| u.to_string())
                     .collect();
+                let files = handle
+                    .with_metadata(|meta| {
+                        meta.info
+                            .iter_file_details()
+                            .enumerate()
+                            .map(|(index, details)| TorrentFileInfo {
+                                index,
+                                path: details.filename.to_string(),
+                                size: details.len,
+                            })
+                            .collect::<Vec<TorrentFileInfo>>()
+                    })
+                    .unwrap_or_default();
+                let total_size = if stats.total_bytes > 0 {
+                    stats.total_bytes
+                } else {
+                    files.iter().map(|f| f.size).sum()
+                };
                 Ok(TorrentInspectResult {
                     source: trimmed.to_string(),
                     name,
                     info_hash: handle.shared().info_hash.as_string(),
-                    total_size: stats.total_bytes,
-                    files: Vec::new(),
+                    total_size,
+                    files,
                     trackers,
                 })
             }

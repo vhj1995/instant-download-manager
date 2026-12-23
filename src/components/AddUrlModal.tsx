@@ -38,6 +38,7 @@ interface AddUrlModalProps {
   disableSeedingDefault: boolean;
   ytdlpAvailable: boolean;
   onOpenYtDlpWizard: () => void;
+  onOpenTorrentWizard: (source: string) => void;
   queues: DownloadQueue[];
   prefill?: ClipboardUrlEvent | null;
   onSubmitHttp: (input: CreateDownloadInput) => Promise<void>;
@@ -56,6 +57,7 @@ export function AddUrlModal({
   disableSeedingDefault,
   ytdlpAvailable,
   onOpenYtDlpWizard,
+  onOpenTorrentWizard,
   queues,
   prefill,
   onSubmitHttp,
@@ -149,8 +151,8 @@ export function AddUrlModal({
   const handlePickTorrentFile = async () => {
     const file = await api.pickTorrentFile();
     if (file) {
-      handleUrlChange(file);
-      await runTorrentInspect(file);
+      onClose();
+      onOpenTorrentWizard(file);
     }
   };
 
@@ -240,7 +242,14 @@ export function AddUrlModal({
         return;
       }
 
-      // Torrent / Magnet download via librqbit
+      // Torrent / Magnet download MUST go through the pre-download file-selection wizard first
+      if ((detectedTorrent || torrentMeta) && !torrentMeta) {
+        setSubmitting(false);
+        onClose();
+        onOpenTorrentWizard(trimmed);
+        return;
+      }
+
       if (detectedTorrent || torrentMeta) {
         if (torrentMeta && torrentMeta.files.length > 0 && selectedFileIndices.length === 0) {
           setError("Select at least one file to download from this torrent.");
@@ -363,7 +372,14 @@ export function AddUrlModal({
                 onChange={(e) => handleUrlChange(e.target.value)}
                 onPaste={(e) => {
                   const pasted = e.clipboardData.getData("text");
-                  if (pasted && isVideoPlatformUrl(pasted) && !ytdlpAvailable) {
+                  if (!pasted) return;
+                  if (isTorrentSource(pasted)) {
+                    e.preventDefault();
+                    onClose();
+                    onOpenTorrentWizard(pasted.trim());
+                    return;
+                  }
+                  if (isVideoPlatformUrl(pasted) && !ytdlpAvailable) {
                     setTimeout(() => onOpenYtDlpWizard(), 120);
                   }
                 }}

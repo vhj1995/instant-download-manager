@@ -285,7 +285,7 @@ async fn handle_connection(
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(8)
             .clamp(1, 16);
-        let disable_seeding = settings
+        let _disable_seeding = settings
             .get("disable_seeding_after_complete")
             .map(|v| v != "false")
             .unwrap_or(true);
@@ -300,6 +300,24 @@ async fn handle_connection(
             .filter(|c| !c.trim().is_empty())
             .unwrap_or_else(|| infer_category(&url, &filename));
 
+        // Torrents and magnets always open the pre-download file-selection wizard first
+        if category == "torrents" {
+            let _ = app.emit(
+                "torrent-wizard-requested",
+                serde_json::json!({
+                    "source": url,
+                    "name": filename,
+                }),
+            );
+            let ok_body = serde_json::json!({
+                "ok": true,
+                "wizard": true,
+                "filename": filename,
+            })
+            .to_string();
+            return write_json(&mut stream, 200, "OK", &ok_body).await;
+        }
+
         let mut custom_headers: HashMap<String, String> = payload.headers.unwrap_or_default();
         if let Some(referer) = payload.referrer.filter(|r| !r.trim().is_empty()) {
             custom_headers.entry("Referer".to_string()).or_insert(referer);
@@ -308,18 +326,7 @@ async fn handle_connection(
             custom_headers.entry("Cookie".to_string()).or_insert(cookies);
         }
 
-        let extra_meta_json = if category == "torrents" {
-            Some(
-                serde_json::json!({
-                    "source": "browser-extension",
-                    "kind": "torrent",
-                    "seed_on_complete": !disable_seeding,
-                })
-                .to_string(),
-            )
-        } else {
-            Some(r#"{"source":"browser-extension"}"#.to_string())
-        };
+        let extra_meta_json = Some(r#"{"source":"browser-extension"}"#.to_string());
 
         let start_now = payload.start_immediately.unwrap_or(true);
         let created = match db.create_download(CreateDownloadInput {
@@ -350,16 +357,9 @@ async fn handle_connection(
         let _ = app.emit("download-created", &created);
 
         if start_now {
-            if category == "torrents" {
-                let tor = Arc::clone(&torrent);
-                let tid = created.id.clone();
-                tokio::spawn(async move {
-                    let _ = tor.start_or_resume_torrent(&tid).await;
-                });
-            } else {
-                let _ = manager.start_download(created.id.clone()).await;
-            }
+            let _ = manager.start_download(created.id.clone()).await;
         }
+        let _ = torrent;
 
         let ok_body = serde_json::json!({
             "ok": true,

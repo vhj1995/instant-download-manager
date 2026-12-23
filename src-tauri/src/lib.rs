@@ -44,16 +44,17 @@ pub fn run() {
                 .expect("failed to initialize SQLite database");
 
             let settings = database.get_settings().unwrap_or_default();
-            let ui_theme = settings
+            let raw_ui_theme = settings
                 .get("ui_theme")
                 .cloned()
                 .unwrap_or_else(|| "ios".to_string());
+            let ui_theme = commands::normalize_ui_theme(&raw_ui_theme);
             let raw_vibrancy = settings
                 .get("vibrancy_mode")
                 .cloned()
                 .unwrap_or_else(|| "mica".to_string());
-            let vibrancy_mode = commands::effective_vibrancy_mode(&ui_theme, &raw_vibrancy);
-            let is_dark = match ui_theme.as_str() {
+            let vibrancy_mode = commands::effective_vibrancy_mode(ui_theme, &raw_vibrancy);
+            let is_dark = match ui_theme {
                 "winamp" => true,
                 "winxp" | "win98" => false,
                 _ => settings.get("theme").map(|t| t == "dark").unwrap_or(true),

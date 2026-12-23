@@ -13,12 +13,13 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import type {
-  AppInfo,
-  AppSettingsMap,
-  AppTheme,
-  BridgeConfig,
-  VibrancyMode,
+import {
+  normalizeUiTheme,
+  type AppInfo,
+  type AppSettingsMap,
+  type AppTheme,
+  type BridgeConfig,
+  type VibrancyMode,
 } from "../types";
 import { api } from "../services/api";
 
@@ -43,40 +44,48 @@ const UI_THEMES: {
 }[] = [
   {
     id: "ios",
-    name: "iOS",
-    desc: "Liquid Glass (Default)",
+    name: "Liquid Glass",
+    desc: "Frosted glass (Default)",
     swatch: "linear-gradient(135deg, #38bdf8, #a855f7)",
     accent: "Frost + blur",
     opaque: false,
   },
   {
     id: "win11",
-    name: "Win11",
-    desc: "Fluent Design",
+    name: "Modern Fluent",
+    desc: "Calm minimal translucent",
     swatch: "linear-gradient(135deg, #0067c0, #60cdff)",
     accent: "Mica backdrop",
     opaque: false,
   },
   {
+    id: "crystal-glass",
+    name: "Crystal Glass",
+    desc: "Glossy classic glass",
+    swatch: "linear-gradient(180deg, #b8e4ff 0%, #3ca0e8 48%, #34d399 48%, #059669 100%)",
+    accent: "Acrylic sheen",
+    opaque: false,
+  },
+  {
     id: "winxp",
-    name: "WinXP Luna",
-    desc: "Classic Blue & Beige",
+    name: "Luna Blue",
+    desc: "Classic blue & beige",
     swatch: "linear-gradient(180deg, #0058ee 0%, #3593ff 48%, #ece9d8 48%, #ece9d8 100%)",
     accent: "Opaque skin",
     opaque: true,
   },
   {
     id: "win98",
-    name: "Win98 Classic",
-    desc: "Beveled Grey",
+    name: "Retro 98",
+    desc: "Beveled classic grey",
     swatch: "linear-gradient(180deg, #000080 0%, #1084d0 42%, #c0c0c0 42%, #c0c0c0 100%)",
     accent: "Opaque skin",
     opaque: true,
   },
   {
     id: "winamp",
-    name: "Winamp",
-    desc: "Dark Metallic & LCD",
+    name: "Amped Retro",
+    desc: "Dark metallic & LCD",
     swatch: "linear-gradient(180deg, #2b2b33 0%, #19191f 58%, #00ff00 58%, #009900 100%)",
     accent: "Neon LCD",
     opaque: true,
@@ -139,13 +148,12 @@ export function SettingsModal({
   const currentTheme = (draft.theme === "light" ? "light" : "dark") as
     | "light"
     | "dark";
-  const currentUiTheme: AppTheme =
-    draft.ui_theme &&
-    ["ios", "win11", "winxp", "win98", "winamp"].includes(draft.ui_theme)
-      ? (draft.ui_theme as AppTheme)
-      : "ios";
+  const currentUiTheme: AppTheme = normalizeUiTheme(draft.ui_theme);
   const currentVibrancy = (draft.vibrancy_mode || "mica") as VibrancyMode;
-  const isGlassTheme = currentUiTheme === "ios" || currentUiTheme === "win11";
+  const isGlassTheme =
+    currentUiTheme === "ios" ||
+    currentUiTheme === "win11" ||
+    currentUiTheme === "crystal-glass";
 
   const handleBrowse = async () => {
     const picked = await api.pickFolder(draft.default_save_path);
@@ -196,7 +204,7 @@ export function SettingsModal({
               Settings
             </h2>
             <p className="text-[11.5px] text-[var(--text-muted)]">
-              Instant Download Manager Free · v{appInfo?.version ?? "0.4.1"}
+              Instant Download Manager Free · v{appInfo?.version ?? "0.5.0"}
             </p>
           </div>
           <button
@@ -469,38 +477,44 @@ export function SettingsModal({
 
                     <div>
                       <label className="mb-2 block text-[12.5px] font-semibold text-[var(--text-primary)]">
-                        Windows 11 Vibrancy Backdrop
+                        Desktop Vibrancy Backdrop
                       </label>
-                      <div className="grid grid-cols-3 gap-2">
-                        {(
-                          [
-                            { id: "mica", title: "Mica", desc: "Win 11 native" },
-                            { id: "acrylic", title: "Acrylic", desc: "Deep blur" },
-                            { id: "none", title: "Solid Glass", desc: "No DWM blur" },
-                          ] as const
-                        ).map((opt) => {
-                          const active = currentVibrancy === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => setVal("vibrancy_mode", opt.id)}
-                              className={`rounded-2xl border p-3 text-left transition ${
-                                active
-                                  ? "sidebar-active text-[var(--text-primary)]"
-                                  : "glass-pill text-[var(--text-secondary)]"
-                              }`}
-                            >
-                              <div className="text-[12.5px] font-semibold">
-                                {opt.title}
-                              </div>
-                              <div className="text-[10.5px] text-[var(--text-muted)]">
-                                {opt.desc}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
+                      {currentUiTheme === "crystal-glass" ? (
+                        <div className="rounded-2xl bg-sky-500/10 p-3 text-[11.5px] text-[var(--text-secondary)] ring-1 ring-inset ring-sky-400/35">
+                          <strong>Crystal Glass</strong> automatically enables native Acrylic/Blur vibrancy for glossy translucency.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-3 gap-2">
+                          {(
+                            [
+                              { id: "mica", title: "Mica", desc: "Subtle tint" },
+                              { id: "acrylic", title: "Acrylic", desc: "Deep blur" },
+                              { id: "none", title: "Solid Glass", desc: "No DWM blur" },
+                            ] as const
+                          ).map((opt) => {
+                            const active = currentVibrancy === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => setVal("vibrancy_mode", opt.id)}
+                                className={`rounded-2xl border p-3 text-left transition ${
+                                  active
+                                    ? "sidebar-active text-[var(--text-primary)]"
+                                    : "glass-pill text-[var(--text-secondary)]"
+                                }`}
+                              >
+                                <div className="text-[12.5px] font-semibold">
+                                  {opt.title}
+                                </div>
+                                <div className="text-[10.5px] text-[var(--text-muted)]">
+                                  {opt.desc}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </>
                 ) : (

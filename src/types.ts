@@ -18,7 +18,42 @@ export type SidebarSection =
 
 export type VibrancyMode = "mica" | "acrylic" | "none";
 
-export type AppTheme = "ios" | "win11" | "winxp" | "win98" | "winamp";
+export type AppTheme =
+  | "ios"
+  | "win11"
+  | "crystal-glass"
+  | "winxp"
+  | "win98"
+  | "winamp";
+
+export function normalizeUiTheme(raw?: string | null): AppTheme {
+  switch ((raw || "").trim().toLowerCase()) {
+    case "ios":
+    case "liquid-glass":
+      return "ios";
+    case "win11":
+    case "modern-fluent":
+      return "win11";
+    case "crystal-glass":
+      return "crystal-glass";
+    case "winxp":
+    case "luna-blue":
+      return "winxp";
+    case "win98":
+    case "retro-98":
+      return "win98";
+    case "winamp":
+    case "amped-retro":
+      return "winamp";
+    default:
+      return "ios";
+  }
+}
+
+export interface TorrentWizardEvent {
+  source: string;
+  name?: string;
+}
 
 export interface ThemeChangedEvent {
   ui_theme: AppTheme;
