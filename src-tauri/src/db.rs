@@ -128,7 +128,7 @@ impl Database {
         let conn = self.conn.lock().unwrap();
         let now = Utc::now().to_rfc3339();
 
-        let default_settings: [(&str, &str); 10] = [
+        let default_settings: [(&str, &str); 14] = [
             ("theme", "dark"),
             ("vibrancy_mode", "mica"),
             ("default_save_path", default_downloads_dir),
@@ -139,6 +139,10 @@ impl Database {
             ("minimize_to_tray", "true"),
             ("auto_start_downloads", "true"),
             ("show_segment_details", "true"),
+            ("disable_seeding_after_complete", "true"),
+            ("ytdlp_path", ""),
+            ("launch_on_startup", "false"),
+            ("start_minimized_to_tray", "false"),
         ];
 
         for (key, value) in default_settings {

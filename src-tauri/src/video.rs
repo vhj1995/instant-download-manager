@@ -1,8 +1,9 @@
 use crate::db::Database;
 use crate::models::{
     DownloadItem, DownloadProgressEvent, DownloadSegment, StartVideoDownloadInput,
-    VideoFormatOption, VideoMetadata,
+    VideoFormatOption, VideoMetadata, VideoToolsStatus, YtDlpDownloadProgress,
 };
+use futures_util::StreamExt;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -10,10 +11,17 @@ use std::process::Stdio;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 use tokio::time::{Duration, Instant};
+
+#[cfg(target_os = "windows")]
+const YTDLP_RELEASE_URL: &str =
+    "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
+#[cfg(not(target_os = "windows"))]
+const YTDLP_RELEASE_URL: &str =
+    "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp";
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -37,42 +45,292 @@ impl VideoManager {
         })
     }
 
-    /// Resolves `yt-dlp` binary path in portable/sidecar locations first, then PATH.
-    pub fn resolve_ytdlp_path(&self) -> Option<String> {
-        let mut candidates: Vec<PathBuf> = Vec::new();
+    /// Returns the managed binary directory where downloaded `yt-dlp.exe` is stored.
+    pub fn get_managed_bin_dir(&self) -> PathBuf {
+        if self.db.portable {
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(dir) = exe.parent() {
+                    return dir.join("data").join("bin");
+                }
+            }
+        }
+        self.app
+            .path()
+            .app_data_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("bin")
+    }
+
+    /// Resolves `yt-dlp` binary path along with its source (`settings`, `bundled`, `appdata`, `path`).
+    pub fn resolve_ytdlp_with_source(&self) -> Option<(String, String)> {
+        // 1. User-configured path from SQLite settings
+        if let Ok(settings) = self.db.get_settings() {
+            if let Some(saved) = settings.get("ytdlp_path").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                if saved.eq_ignore_ascii_case("yt-dlp") || saved.eq_ignore_ascii_case("yt-dlp.exe") {
+                    if Self::probe_tool_version(saved).is_ok() {
+                        return Some((saved.to_string(), "path".to_string()));
+                    }
+                } else if PathBuf::from(saved).exists() {
+                    return Some((saved.to_string(), "settings".to_string()));
+                }
+            }
+        }
+
+        // 2. Sidecar / bundled next to executable
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent() {
-                candidates.push(dir.join("yt-dlp.exe"));
-                candidates.push(dir.join("binaries").join("yt-dlp.exe"));
-                candidates.push(dir.join("yt-dlp"));
+                for p in [
+                    dir.join("yt-dlp.exe"),
+                    dir.join("binaries").join("yt-dlp.exe"),
+                    dir.join("bin").join("yt-dlp.exe"),
+                    dir.join("data").join("bin").join("yt-dlp.exe"),
+                    dir.join("yt-dlp"),
+                ] {
+                    if p.exists() {
+                        return Some((p.to_string_lossy().to_string(), "bundled".to_string()));
+                    }
+                }
+            }
+        }
+
+        // 3. Managed app data directory
+        if let Ok(app_data) = self.app.path().app_data_dir() {
+            for p in [app_data.join("bin").join("yt-dlp.exe"), app_data.join("yt-dlp.exe"), app_data.join("bin").join("yt-dlp")] {
+                if p.exists() {
+                    return Some((p.to_string_lossy().to_string(), "appdata".to_string()));
+                }
+            }
+        }
+
+        // 4. PATH fallback
+        if Self::probe_tool_version("yt-dlp").is_ok() {
+            return Some(("yt-dlp".to_string(), "path".to_string()));
+        }
+
+        None
+    }
+
+    /// Resolves `yt-dlp` binary path in saved settings, sidecar, app data, or PATH.
+    pub fn resolve_ytdlp_path(&self) -> Option<String> {
+        self.resolve_ytdlp_with_source().map(|(p, _)| p)
+    }
+
+    /// Resolves optional `ffmpeg` binary path in sidecar, app data, or PATH.
+    pub fn resolve_ffmpeg_path(&self) -> Option<String> {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                for p in [
+                    dir.join("ffmpeg.exe"),
+                    dir.join("binaries").join("ffmpeg.exe"),
+                    dir.join("bin").join("ffmpeg.exe"),
+                    dir.join("data").join("bin").join("ffmpeg.exe"),
+                    dir.join("ffmpeg"),
+                ] {
+                    if p.exists() {
+                        return Some(p.to_string_lossy().to_string());
+                    }
+                }
             }
         }
         if let Ok(app_data) = self.app.path().app_data_dir() {
-            candidates.push(app_data.join("yt-dlp.exe"));
-            candidates.push(app_data.join("bin").join("yt-dlp.exe"));
-        }
-
-        for path in candidates {
-            if path.exists() {
-                return Some(path.to_string_lossy().to_string());
+            for p in [app_data.join("bin").join("ffmpeg.exe"), app_data.join("ffmpeg.exe"), app_data.join("bin").join("ffmpeg")] {
+                if p.exists() {
+                    return Some(p.to_string_lossy().to_string());
+                }
             }
         }
+        if Self::probe_tool_version_arg("ffmpeg", "-version").is_ok() {
+            return Some("ffmpeg".to_string());
+        }
+        None
+    }
 
-        // Check PATH by probing `yt-dlp --version`
-        let mut cmd = std::process::Command::new("yt-dlp");
-        cmd.arg("--version")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+    pub fn probe_tool_version(path: &str) -> Result<String, String> {
+        Self::probe_tool_version_arg(path, "--version")
+    }
+
+    fn probe_tool_version_arg(path: &str, arg: &str) -> Result<String, String> {
+        let mut cmd = std::process::Command::new(path);
+        cmd.arg(arg).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(target_os = "windows")]
         {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        if cmd.status().map(|s| s.success()).unwrap_or(false) {
-            return Some("yt-dlp".to_string());
+        let out = cmd.output().map_err(|e| format!("Failed to run {path}: {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(format!(
+                "Verification failed (exit {:?}): {}",
+                out.status.code(),
+                err.trim()
+            ));
+        }
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let first = stdout.lines().next().unwrap_or("").trim().to_string();
+        if first.is_empty() {
+            Ok("Detected".to_string())
+        } else {
+            Ok(first)
+        }
+    }
+
+    pub fn detect_tools(&self) -> VideoToolsStatus {
+        let managed_bin_dir = self.get_managed_bin_dir().to_string_lossy().to_string();
+        let (ytdlp_path, ytdlp_source, ytdlp_version) = match self.resolve_ytdlp_with_source() {
+            Some((p, src)) => {
+                let ver = Self::probe_tool_version(&p).ok();
+                (Some(p), Some(src), ver)
+            }
+            None => (None, None, None),
+        };
+        let (ffmpeg_path, ffmpeg_version) = match self.resolve_ffmpeg_path() {
+            Some(p) => {
+                let ver = Self::probe_tool_version_arg(&p, "-version").ok();
+                (Some(p), ver)
+            }
+            None => (None, None),
+        };
+
+        VideoToolsStatus {
+            ytdlp_path,
+            ytdlp_version,
+            ytdlp_source,
+            ffmpeg_path,
+            ffmpeg_version,
+            managed_bin_dir,
+        }
+    }
+
+    /// Downloads the latest official `yt-dlp` release from GitHub into the managed bin directory,
+    /// verifies it with `--version`, and persists the path in SQLite settings.
+    pub async fn download_ytdlp(&self) -> Result<VideoToolsStatus, String> {
+        let bin_dir = self.get_managed_bin_dir();
+        tokio::fs::create_dir_all(&bin_dir)
+            .await
+            .map_err(|e| format!("Failed to create bin folder: {e}"))?;
+
+        #[cfg(target_os = "windows")]
+        let target_name = "yt-dlp.exe";
+        #[cfg(not(target_os = "windows"))]
+        let target_name = "yt-dlp";
+
+        let final_path = bin_dir.join(target_name);
+        let part_path = bin_dir.join(format!("{target_name}.part"));
+
+        let emit = |stage: &str, dl: u64, total: u64, msg: String| {
+            let pct = if total > 0 {
+                ((dl as f64 / total as f64) * 100.0).min(100.0)
+            } else {
+                0.0
+            };
+            let _ = self.app.emit(
+                "ytdlp-download-progress",
+                &YtDlpDownloadProgress {
+                    stage: stage.to_string(),
+                    downloaded_bytes: dl,
+                    total_bytes: total,
+                    percent: pct,
+                    message: msg,
+                },
+            );
+        };
+
+        emit("starting", 0, 0, "Connecting to GitHub Releases…".to_string());
+
+        let client = reqwest::Client::builder()
+            .user_agent("InstantDownloadManagerFree/0.3")
+            .redirect(reqwest::redirect::Policy::limited(10))
+            .build()
+            .map_err(|e| format!("HTTP client error: {e}"))?;
+
+        let resp = client
+            .get(YTDLP_RELEASE_URL)
+            .send()
+            .await
+            .map_err(|e| {
+                emit("error", 0, 0, format!("Download failed: {e}"));
+                format!("Failed to download yt-dlp: {e}")
+            })?;
+
+        if !resp.status().is_success() {
+            let msg = format!("GitHub returned HTTP {}", resp.status().as_u16());
+            emit("error", 0, 0, msg.clone());
+            return Err(msg);
         }
 
-        None
+        let total = resp.content_length().unwrap_or(0);
+        let mut file = tokio::fs::File::create(&part_path)
+            .await
+            .map_err(|e| format!("Failed to create temporary file: {e}"))?;
+
+        let mut stream = resp.bytes_stream();
+        let mut downloaded = 0u64;
+        let mut last_emit = Instant::now() - Duration::from_millis(200);
+
+        while let Some(chunk_res) = stream.next().await {
+            let chunk = chunk_res.map_err(|e| {
+                let msg = format!("Stream error while downloading yt-dlp: {e}");
+                emit("error", downloaded, total, msg.clone());
+                msg
+            })?;
+            file.write_all(&chunk)
+                .await
+                .map_err(|e| format!("Failed to write yt-dlp binary: {e}"))?;
+            downloaded = downloaded.saturating_add(chunk.len() as u64);
+
+            if last_emit.elapsed() >= Duration::from_millis(120) || (total > 0 && downloaded >= total) {
+                last_emit = Instant::now();
+                emit(
+                    "downloading",
+                    downloaded,
+                    total,
+                    "Downloading yt-dlp from GitHub…".to_string(),
+                );
+            }
+        }
+
+        file.flush().await.map_err(|e| e.to_string())?;
+        drop(file);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(meta) = std::fs::metadata(&part_path) {
+                let mut perms = meta.permissions();
+                perms.set_mode(0o755);
+                let _ = std::fs::set_permissions(&part_path, perms);
+            }
+        }
+
+        if final_path.exists() {
+            let _ = tokio::fs::remove_file(&final_path).await;
+        }
+        tokio::fs::rename(&part_path, &final_path)
+            .await
+            .map_err(|e| format!("Failed to finalize yt-dlp binary: {e}"))?;
+
+        emit("verifying", downloaded, total, "Verifying yt-dlp --version…".to_string());
+
+        let path_str = final_path.to_string_lossy().to_string();
+        let ver = tokio::task::spawn_blocking({
+            let p = path_str.clone();
+            move || Self::probe_tool_version(&p)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| {
+            emit("error", downloaded, total, e.clone());
+            e
+        })?;
+
+        let mut updates = HashMap::new();
+        updates.insert("ytdlp_path".to_string(), path_str);
+        let _ = self.db.update_settings(updates);
+
+        emit("done", downloaded, total, format!("Verified yt-dlp {ver}"));
+
+        Ok(self.detect_tools())
     }
 
     pub async fn fetch_formats(&self, url: &str) -> Result<VideoMetadata, String> {
@@ -342,6 +600,14 @@ impl VideoManager {
 
         if is_audio_only {
             cmd.arg("--extract-audio").arg("--audio-format").arg("m4a");
+        }
+
+        if let Some(ffmpeg) = self.resolve_ffmpeg_path() {
+            if ffmpeg != "ffmpeg" {
+                if let Some(parent) = PathBuf::from(ffmpeg).parent() {
+                    cmd.arg("--ffmpeg-location").arg(parent);
+                }
+            }
         }
 
         cmd.arg(&item.url)

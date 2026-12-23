@@ -138,6 +138,7 @@ impl TorrentManager {
             "selected_files": input.selected_files,
             "seed_on_complete": input.seed_on_complete,
             "trackers": input.trackers.unwrap_or_default(),
+            "files": input.files.unwrap_or_default(),
         });
 
         let item = self
@@ -228,12 +229,18 @@ impl TorrentManager {
             .map(|u| u.to_string())
             .collect();
 
+        let existing_files = meta_val
+            .get("files")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!([]));
+
         let updated_meta = serde_json::json!({
             "kind": "torrent",
             "info_hash": info_hash,
             "selected_files": selected_files.unwrap_or_default(),
             "seed_on_complete": seed_on_complete,
             "trackers": trackers,
+            "files": existing_files,
         })
         .to_string();
         let _ = self.db.update_download_extra_meta(id, &updated_meta);
@@ -413,10 +420,23 @@ impl TorrentManager {
     }
 
     pub async fn set_seeding(&self, id: &str, seed: bool) -> Result<(), String> {
+        let mut stop_now: Option<(TorrentId, tokio::sync::oneshot::Sender<()>)> = None;
         {
             let mut active = self.active.lock().await;
             if let Some(t) = active.get_mut(id) {
                 t.seed_on_complete = seed;
+            }
+            if !seed {
+                if let (Some(t), Some(session)) = (active.get(id), self.session.get()) {
+                    if let Some(handle) = session.get(TorrentIdOrHash::Id(t.torrent_id)) {
+                        if handle.stats().finished {
+                            let tid = t.torrent_id;
+                            if let Some(removed) = active.remove(id) {
+                                stop_now = Some((tid, removed.cancel_tx));
+                            }
+                        }
+                    }
+                }
             }
         }
         if let Ok(Some(item)) = self.db.get_download(id) {
@@ -428,7 +448,53 @@ impl TorrentManager {
             if let Some(obj) = meta.as_object_mut() {
                 obj.insert("seed_on_complete".to_string(), Value::Bool(seed));
             }
-            let _ = self.db.update_download_extra_meta(id, &meta.to_string());
+            let meta_str = meta.to_string();
+            let _ = self.db.update_download_extra_meta(id, &meta_str);
+
+            if let Some((tid, cancel_tx)) = stop_now {
+                drop(cancel_tx);
+                if let Some(session) = self.session.get() {
+                    if let Some(handle) = session.get(TorrentIdOrHash::Id(tid)) {
+                        let _ = session.pause(&handle).await;
+                        let stats = handle.stats();
+                        let segs = build_file_segments(&stats.file_progress, stats.total_bytes, "completed");
+                        let segs_json = serde_json::to_string(&segs).unwrap_or_else(|_| "[]".into());
+                        let _ = self.db.save_download_state(
+                            id,
+                            stats.progress_bytes,
+                            stats.total_bytes,
+                            "completed",
+                            &segs_json,
+                            0,
+                            None,
+                        );
+                        self.emit_progress(
+                            &item,
+                            stats.progress_bytes,
+                            stats.total_bytes,
+                            0,
+                            Some(0),
+                            "completed",
+                            segs,
+                            None,
+                            Some(meta_str),
+                        );
+                    }
+                }
+            } else if !seed && item.status == "seeding" {
+                let _ = self.db.set_download_status(id, "completed", None);
+                self.emit_progress(
+                    &item,
+                    item.downloaded_size,
+                    item.total_size,
+                    0,
+                    Some(0),
+                    "completed",
+                    Vec::new(),
+                    None,
+                    Some(meta_str),
+                );
+            }
         }
         Ok(())
     }

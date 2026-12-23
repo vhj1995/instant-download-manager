@@ -13,10 +13,13 @@ import type {
   DownloadProgressEvent,
   DownloadQueue,
   StartVideoDownloadInput,
+  StartupStatus,
   TorrentInspectResult,
   TorrentPeerStats,
   VibrancyMode,
   VideoMetadata,
+  VideoToolsStatus,
+  YtDlpDownloadProgress,
 } from "../types";
 
 export const isTauri = (): boolean =>
@@ -59,6 +62,10 @@ const DEFAULT_SETTINGS: AppSettingsMap = {
   bridge_enabled: "true",
   bridge_port: "45721",
   bridge_token: "idmf_preview_token",
+  disable_seeding_after_complete: "true",
+  ytdlp_path: "",
+  launch_on_startup: "false",
+  start_minimized_to_tray: "false",
 };
 
 const DEFAULT_QUEUES: DownloadQueue[] = [
@@ -103,6 +110,30 @@ export const api = {
   async listDownloads(): Promise<DownloadItem[]> {
     if (isTauri()) return invoke<DownloadItem[]>("list_downloads");
     return loadLocal<DownloadItem[]>(STORAGE_KEY_DL, []);
+  },
+
+  async getDownload(id: string): Promise<DownloadItem | null> {
+    if (isTauri()) return invoke<DownloadItem | null>("get_download", { id });
+    const items = await api.listDownloads();
+    return items.find((d) => d.id === id) ?? null;
+  },
+
+  async openDownloadFile(id: string): Promise<void> {
+    if (isTauri()) return invoke<void>("open_download_file", { id });
+  },
+
+  async openDownloadFolder(id: string): Promise<void> {
+    if (isTauri()) return invoke<void>("open_download_folder", { id });
+  },
+
+  async openDownloadPopup(id: string): Promise<void> {
+    if (isTauri()) return invoke<void>("open_download_popup", { id });
+  },
+
+  async setPopupAlwaysOnTop(alwaysOnTop: boolean): Promise<void> {
+    if (isTauri()) {
+      return invoke<void>("set_popup_always_on_top", { alwaysOnTop });
+    }
   },
 
   async createDownload(input: CreateDownloadInput): Promise<DownloadItem> {
@@ -382,6 +413,93 @@ export const api = {
       return typeof selected === "string" ? selected : null;
     }
     return null;
+  },
+
+  async pickExecutableFile(): Promise<string | null> {
+    if (isTauri()) {
+      const selected = await openDialog({
+        directory: false,
+        multiple: false,
+        title: "Select yt-dlp.exe",
+        filters: [{ name: "Executables", extensions: ["exe"] }],
+      });
+      return typeof selected === "string" ? selected : null;
+    }
+    return null;
+  },
+
+  // Phase 4: yt-dlp Setup Wizard
+  async detectVideoTools(): Promise<VideoToolsStatus> {
+    if (isTauri()) return invoke<VideoToolsStatus>("detect_video_tools");
+    return {
+      ytdlp_path: null,
+      ytdlp_version: null,
+      ytdlp_source: null,
+      ffmpeg_path: null,
+      ffmpeg_version: null,
+      managed_bin_dir: "%APPDATA%\\com.instantdownloadmanager.free\\bin",
+    };
+  },
+
+  async downloadYtDlp(): Promise<VideoToolsStatus> {
+    if (isTauri()) return invoke<VideoToolsStatus>("download_ytdlp");
+    throw new Error("Auto-download runs inside the native Tauri desktop app.");
+  },
+
+  async verifyYtDlp(path: string): Promise<string> {
+    if (isTauri()) return invoke<string>("verify_ytdlp", { path });
+    throw new Error("Verification runs inside the native Tauri desktop app.");
+  },
+
+  async saveYtDlpPath(path: string): Promise<VideoToolsStatus> {
+    if (isTauri()) return invoke<VideoToolsStatus>("save_ytdlp_path", { path });
+    await api.updateSettings({ ytdlp_path: path });
+    return api.detectVideoTools();
+  },
+
+  async onYtDlpDownloadProgress(
+    handler: (event: YtDlpDownloadProgress) => void
+  ): Promise<UnlistenFn> {
+    if (!isTauri()) return () => {};
+    return listen<YtDlpDownloadProgress>("ytdlp-download-progress", (e) => {
+      handler(e.payload);
+    });
+  },
+
+  // Phase 4: Windows Startup
+  async getStartupStatus(): Promise<StartupStatus> {
+    if (isTauri()) return invoke<StartupStatus>("get_startup_status");
+    const s = await api.getSettings();
+    return {
+      enabled: s.launch_on_startup === "true",
+      start_minimized: s.start_minimized_to_tray === "true",
+    };
+  },
+
+  async setStartupEnabled(
+    enabled: boolean,
+    startMinimized: boolean
+  ): Promise<StartupStatus> {
+    if (isTauri()) {
+      return invoke<StartupStatus>("set_startup_enabled", {
+        enabled,
+        startMinimized,
+      });
+    }
+    await api.updateSettings({
+      launch_on_startup: String(enabled),
+      start_minimized_to_tray: String(startMinimized),
+    });
+    return { enabled, start_minimized: startMinimized };
+  },
+
+  async onDownloadCreated(
+    handler: (item: DownloadItem) => void
+  ): Promise<UnlistenFn> {
+    if (!isTauri()) return () => {};
+    return listen<DownloadItem>("download-created", (e) => {
+      handler(e.payload);
+    });
   },
 
   async onDownloadProgress(

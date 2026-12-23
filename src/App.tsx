@@ -8,6 +8,8 @@ import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { Titlebar } from "./components/Titlebar";
 import { TopActionBar } from "./components/TopActionBar";
+import { TorrentsView } from "./components/TorrentsView";
+import { YtDlpWizardModal } from "./components/YtDlpWizardModal";
 import { api } from "./services/api";
 import type {
   AppInfo,
@@ -66,6 +68,10 @@ export function App() {
     show_segment_details: "true",
     clipboard_monitor_enabled: "true",
     minimize_to_tray: "true",
+    disable_seeding_after_complete: "true",
+    ytdlp_path: "",
+    launch_on_startup: "false",
+    start_minimized_to_tray: "false",
   });
   const [loading, setLoading] = useState(true);
   const [activeSection, setActiveSection] = useState<SidebarSection>("all");
@@ -74,6 +80,15 @@ export function App() {
   const [modalPrefill, setModalPrefill] = useState<ClipboardUrlEvent | null>(null);
   const [clipboardEvent, setClipboardEvent] = useState<ClipboardUrlEvent | null>(null);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [actionToast, setActionToast] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setActionToast(msg);
+    window.setTimeout(() => {
+      setActionToast((prev) => (prev === msg ? null : prev));
+    }, 3500);
+  }, []);
 
   const theme: "light" | "dark" =
     settings.theme === "light" ? "light" : "dark";
@@ -93,6 +108,11 @@ export function App() {
     appInfo?.default_downloads_dir ||
     "C:\\Downloads";
   const showSegmentDetails = settings.show_segment_details !== "false";
+  const disableSeedingAfterComplete =
+    settings.disable_seeding_after_complete !== "false";
+  const ytdlpAvailable = Boolean(
+    appInfo?.ytdlp_path || (settings.ytdlp_path && settings.ytdlp_path.trim())
+  );
 
   // Initial load from SQLite
   useEffect(() => {
@@ -123,6 +143,7 @@ export function App() {
   useEffect(() => {
     let unlistenProgress: (() => void) | null = null;
     let unlistenClipboard: (() => void) | null = null;
+    let unlistenCreated: (() => void) | null = null;
 
     api.onDownloadProgress((evt) => {
       setDownloads((prev) => {
@@ -153,9 +174,16 @@ export function App() {
       unlistenClipboard = fn;
     });
 
+    api.onDownloadCreated((created) => {
+      setDownloads((prev) => [created, ...prev.filter((d) => d.id !== created.id)]);
+    }).then((fn) => {
+      unlistenCreated = fn;
+    });
+
     return () => {
       unlistenProgress?.();
       unlistenClipboard?.();
+      unlistenCreated?.();
     };
   }, []);
 
@@ -245,6 +273,51 @@ export function App() {
     await api.deleteDownload(id, true);
     setDownloads((prev) => prev.filter((d) => d.id !== id));
   }, []);
+
+  const handleOpenFile = useCallback(
+    async (item: DownloadItem) => {
+      try {
+        await api.openDownloadFile(item.id);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [showToast]
+  );
+
+  const handleOpenFolder = useCallback(
+    async (item: DownloadItem) => {
+      try {
+        await api.openDownloadFolder(item.id);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [showToast]
+  );
+
+  const handleOpenPopup = useCallback(
+    async (item: DownloadItem) => {
+      try {
+        await api.openDownloadPopup(item.id);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [showToast]
+  );
+
+  const handleToggleGlobalDisableSeeding = useCallback(
+    async (disable: boolean) => {
+      const val = String(disable);
+      setSettings((prev) => ({ ...prev, disable_seeding_after_complete: val }));
+      const saved = await api.updateSettings({
+        disable_seeding_after_complete: val,
+      });
+      setSettings((prev) => ({ ...prev, ...saved }));
+    },
+    []
+  );
 
   const handleSaveQueue = useCallback(async (queue: DownloadQueue) => {
     const saved = await api.upsertQueue(queue);
@@ -420,6 +493,28 @@ export function App() {
                 downloads={downloads}
                 onSaveQueue={handleSaveQueue}
               />
+            ) : activeSection === "torrents" ? (
+              <TorrentsView
+                torrents={filteredDownloads}
+                queueMap={queueMap}
+                showSegmentDetails={showSegmentDetails}
+                disableSeedingAfterComplete={disableSeedingAfterComplete}
+                onToggleGlobalDisableSeeding={handleToggleGlobalDisableSeeding}
+                onAddTorrent={() => {
+                  setModalPrefill({
+                    url: "magnet:?xt=urn:btih:",
+                    filename: "torrent-download",
+                    category: "torrents",
+                  });
+                  setAddModalOpen(true);
+                }}
+                onTogglePause={handleTogglePause}
+                onDelete={handleDelete}
+                onUpdateSpeedLimit={handleUpdateSpeedLimit}
+                onOpenFile={handleOpenFile}
+                onOpenFolder={handleOpenFolder}
+                onOpenPopup={handleOpenPopup}
+              />
             ) : (
               <>
                 <div className="flex items-end justify-between px-1.5 pt-0.5">
@@ -479,6 +574,9 @@ export function App() {
                         onTogglePause={handleTogglePause}
                         onDelete={handleDelete}
                         onUpdateSpeedLimit={handleUpdateSpeedLimit}
+                        onOpenFile={handleOpenFile}
+                        onOpenFolder={handleOpenFolder}
+                        onOpenPopup={handleOpenPopup}
                       />
                     ))}
                   </div>
@@ -488,6 +586,13 @@ export function App() {
           </div>
         </main>
       </div>
+
+      {/* Action error toast */}
+      {actionToast && (
+        <div className="glass-panel-strong fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-rose-400/40 px-4 py-2 text-[12px] font-medium text-rose-700 dark:text-rose-200 animate-fade-in">
+          {actionToast}
+        </div>
+      )}
 
       {/* Clipboard URL Toast */}
       <ClipboardToast
@@ -507,6 +612,9 @@ export function App() {
         defaultSavePath={defaultSavePath}
         defaultConnections={defaultConnections}
         defaultAutoStart={defaultAutoStart}
+        disableSeedingDefault={disableSeedingAfterComplete}
+        ytdlpAvailable={ytdlpAvailable}
+        onOpenYtDlpWizard={() => setWizardOpen(true)}
         queues={queues}
         prefill={modalPrefill}
         onSubmitHttp={handleCreateDownload}
@@ -519,6 +627,22 @@ export function App() {
         settings={settings}
         appInfo={appInfo}
         onSaveSettings={handleSaveSettings}
+        onOpenYtDlpWizard={() => setWizardOpen(true)}
+      />
+      <YtDlpWizardModal
+        isOpen={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        onVerified={(status) => {
+          setAppInfo((prev) =>
+            prev ? { ...prev, ytdlp_path: status.ytdlp_path } : prev
+          );
+          if (status.ytdlp_path) {
+            setSettings((prev) => ({
+              ...prev,
+              ytdlp_path: status.ytdlp_path ?? "",
+            }));
+          }
+        }}
       />
     </div>
   );

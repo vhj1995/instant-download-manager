@@ -3,20 +3,28 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   FileArchive,
   FileCode2,
   FileText,
   Film,
+  FolderOpen,
   Gauge,
   HardDrive,
   Magnet,
   Network,
   Pause,
+  PictureInPicture2,
   Play,
   RotateCw,
   Trash2,
 } from "lucide-react";
-import type { DownloadItem, DownloadQueue, TorrentPeerStats } from "../types";
+import type {
+  DownloadItem,
+  DownloadQueue,
+  TorrentFileInfo,
+  TorrentPeerStats,
+} from "../types";
 import { api } from "../services/api";
 import {
   extractHost,
@@ -35,6 +43,10 @@ interface DownloadCardProps {
   onTogglePause: (item: DownloadItem) => void;
   onDelete: (id: string) => void;
   onUpdateSpeedLimit: (id: string, speedLimitBps: number) => void;
+  onOpenFile?: (item: DownloadItem) => void;
+  onOpenFolder?: (item: DownloadItem) => void;
+  onOpenPopup?: (item: DownloadItem) => void;
+  defaultPeersOpen?: boolean;
 }
 
 const SPEED_PRESETS = [
@@ -130,13 +142,30 @@ export function DownloadCard({
   onTogglePause,
   onDelete,
   onUpdateSpeedLimit,
+  onOpenFile,
+  onOpenFolder,
+  onOpenPopup,
+  defaultPeersOpen = false,
 }: DownloadCardProps) {
   const [expanded, setExpanded] = useState(false);
-  const [peersOpen, setPeersOpen] = useState(false);
+  const [peersOpen, setPeersOpen] = useState(defaultPeersOpen);
   const [peerStats, setPeerStats] = useState<TorrentPeerStats | null>(null);
   const [limitOpen, setLimitOpen] = useState(false);
 
   const isTorrent = item.category === "torrents";
+  const torrentMeta = (() => {
+    if (!isTorrent || !item.extra_meta_json) return null;
+    try {
+      const parsed = JSON.parse(item.extra_meta_json) as {
+        files?: TorrentFileInfo[];
+        selected_files?: number[];
+        seed_on_complete?: boolean;
+      };
+      return parsed;
+    } catch {
+      return null;
+    }
+  })();
   const segments = parseSegments(item.segments_json);
   const hasKnownSize = item.total_size > 0;
   const pct = hasKnownSize
@@ -169,15 +198,26 @@ export function DownloadCard({
     };
   }, [isTorrent, peersOpen, item.id]);
 
-  const handleToggleSeed = async () => {
-    if (!peerStats) return;
-    const next = !peerStats.seed_on_complete;
-    await api.setTorrentSeeding(item.id, next);
-    setPeerStats({ ...peerStats, seed_on_complete: next });
+  const handleToggleDisableSeed = async (disable: boolean) => {
+    const nextSeed = !disable;
+    await api.setTorrentSeeding(item.id, nextSeed);
+    setPeerStats((prev) =>
+      prev ? { ...prev, seed_on_complete: nextSeed } : prev
+    );
+  };
+
+  const handleCardDoubleClick = (e: React.MouseEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest("button, input, label, select, a")) return;
+    onOpenPopup?.(item);
   };
 
   return (
-    <article className="glass-card relative rounded-2xl p-3.5">
+    <article
+      onDoubleClick={handleCardDoubleClick}
+      className="glass-card relative rounded-2xl p-3.5"
+      title={onOpenPopup ? "Double-click to open progress window" : undefined}
+    >
       <div className="flex items-start gap-3">
         <FileBadge item={item} />
 
@@ -291,6 +331,40 @@ export function DownloadCard({
                   ) : (
                     <ChevronDown className="h-3.5 w-3.5" />
                   )}
+                </button>
+              )}
+
+              {onOpenPopup && (
+                <button
+                  type="button"
+                  onClick={() => onOpenPopup(item)}
+                  title="Open pop-out progress window"
+                  className="glass-pill flex h-8 w-8 items-center justify-center rounded-xl text-[var(--text-secondary)]"
+                >
+                  <PictureInPicture2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+
+              {item.status === "completed" && onOpenFile && (
+                <button
+                  type="button"
+                  onClick={() => onOpenFile(item)}
+                  title="Open downloaded file"
+                  className="glass-btn-primary inline-flex h-8 items-center gap-1 rounded-xl px-2.5 text-[11.5px] font-semibold"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  <span>Open</span>
+                </button>
+              )}
+
+              {item.status === "completed" && onOpenFolder && (
+                <button
+                  type="button"
+                  onClick={() => onOpenFolder(item)}
+                  title="Open containing folder"
+                  className="glass-pill flex h-8 w-8 items-center justify-center rounded-xl text-[var(--text-secondary)]"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
                 </button>
               )}
 
@@ -434,17 +508,48 @@ export function DownloadCard({
                 <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] font-medium text-[var(--text-secondary)]">
                   <input
                     type="checkbox"
-                    checked={peerStats.seed_on_complete}
-                    onChange={handleToggleSeed}
+                    checked={!peerStats.seed_on_complete}
+                    onChange={(e) => handleToggleDisableSeed(e.target.checked)}
                     className="rounded accent-amber-500"
                   />
-                  Seed on complete
+                  Disable seeding after completion
                 </label>
               </div>
 
               {peerStats.info_hash && (
                 <div className="mt-2 truncate font-mono text-[10px] text-[var(--text-muted)]">
                   Hash: {peerStats.info_hash}
+                </div>
+              )}
+
+              {torrentMeta?.files && torrentMeta.files.length > 0 && (
+                <div className="mt-2">
+                  <div className="mb-1 text-[10.5px] font-semibold text-[var(--text-secondary)]">
+                    Files ({torrentMeta.selected_files?.length || torrentMeta.files.length}/
+                    {torrentMeta.files.length} selected)
+                  </div>
+                  <div className="glass-scroll flex max-h-24 flex-col gap-0.5 overflow-y-auto rounded-lg bg-black/[0.04] p-1.5 dark:bg-white/[0.04]">
+                    {torrentMeta.files.map((f) => {
+                      const selected =
+                        !torrentMeta.selected_files?.length ||
+                        torrentMeta.selected_files.includes(f.index);
+                      return (
+                        <div
+                          key={f.index}
+                          className={`flex items-center justify-between gap-2 text-[10.5px] ${
+                            selected
+                              ? "text-[var(--text-primary)]"
+                              : "text-[var(--text-muted)] line-through opacity-60"
+                          }`}
+                        >
+                          <span className="truncate">{f.path}</span>
+                          <span className="shrink-0 tabular-nums text-[10px] text-[var(--text-muted)]">
+                            {formatBytes(f.size)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 

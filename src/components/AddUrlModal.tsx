@@ -35,6 +35,9 @@ interface AddUrlModalProps {
   defaultSavePath: string;
   defaultConnections: number;
   defaultAutoStart: boolean;
+  disableSeedingDefault: boolean;
+  ytdlpAvailable: boolean;
+  onOpenYtDlpWizard: () => void;
   queues: DownloadQueue[];
   prefill?: ClipboardUrlEvent | null;
   onSubmitHttp: (input: CreateDownloadInput) => Promise<void>;
@@ -50,6 +53,9 @@ export function AddUrlModal({
   defaultSavePath,
   defaultConnections,
   defaultAutoStart,
+  disableSeedingDefault,
+  ytdlpAvailable,
+  onOpenYtDlpWizard,
   queues,
   prefill,
   onSubmitHttp,
@@ -101,10 +107,18 @@ export function AddUrlModal({
       setSelectedFormatId("");
       setTorrentMeta(null);
       setSelectedFileIndices([]);
-      setSeedOnComplete(false);
+      setSeedOnComplete(!disableSeedingDefault);
       setError(null);
     }
-  }, [isOpen, defaultSavePath, defaultConnections, defaultAutoStart, queues, prefill]);
+  }, [
+    isOpen,
+    defaultSavePath,
+    defaultConnections,
+    defaultAutoStart,
+    disableSeedingDefault,
+    queues,
+    prefill,
+  ]);
 
   const selectedTorrentBytes = useMemo(() => {
     if (!torrentMeta) return 0;
@@ -142,6 +156,10 @@ export function AddUrlModal({
 
   const handleFetchVideoFormats = async () => {
     if (!url.trim()) return;
+    if (!ytdlpAvailable) {
+      onOpenYtDlpWizard();
+      return;
+    }
     setFetchingVideo(true);
     setError(null);
     try {
@@ -153,7 +171,11 @@ export function AddUrlModal({
         setSelectedFormatId(meta.formats[0].format_id);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      if (msg.toLowerCase().includes("yt-dlp was not found")) {
+        onOpenYtDlpWizard();
+      }
     } finally {
       setFetchingVideo(false);
     }
@@ -211,6 +233,13 @@ export function AddUrlModal({
         return;
       }
 
+      // Video URL submitted while yt-dlp is missing — open Setup Wizard
+      if (detectedVideo && !videoMeta && !ytdlpAvailable) {
+        setSubmitting(false);
+        onOpenYtDlpWizard();
+        return;
+      }
+
       // Torrent / Magnet download via librqbit
       if (detectedTorrent || torrentMeta) {
         if (torrentMeta && torrentMeta.files.length > 0 && selectedFileIndices.length === 0) {
@@ -228,6 +257,7 @@ export function AddUrlModal({
           total_size: selectedTorrentBytes || torrentMeta?.total_size || 0,
           info_hash: torrentMeta?.info_hash,
           trackers: torrentMeta?.trackers,
+          files: torrentMeta?.files,
         });
         onClose();
         return;
@@ -331,6 +361,12 @@ export function AddUrlModal({
                 autoFocus
                 value={url}
                 onChange={(e) => handleUrlChange(e.target.value)}
+                onPaste={(e) => {
+                  const pasted = e.clipboardData.getData("text");
+                  if (pasted && isVideoPlatformUrl(pasted) && !ytdlpAvailable) {
+                    setTimeout(() => onOpenYtDlpWizard(), 120);
+                  }
+                }}
                 placeholder="https://..., YouTube/Vimeo link, or magnet:?xt=..."
                 className="glass-input flex-1 rounded-xl px-3.5 py-2.5 text-[12.5px] placeholder:text-[var(--text-muted)]"
               />
@@ -366,6 +402,22 @@ export function AddUrlModal({
               )}
             </div>
           </div>
+
+          {/* Video engine missing prompt */}
+          {detectedVideo && !ytdlpAvailable && (
+            <div className="flex items-center justify-between gap-3 rounded-2xl bg-amber-500/10 px-3.5 py-2.5 text-[12px] ring-1 ring-inset ring-amber-400/35">
+              <div className="text-amber-800 dark:text-amber-200">
+                <strong>yt-dlp is not set up yet.</strong> Install or locate it to fetch video formats.
+              </div>
+              <button
+                type="button"
+                onClick={onOpenYtDlpWizard}
+                className="glass-btn-primary shrink-0 rounded-lg px-3 py-1.5 text-[11.5px] font-semibold"
+              >
+                Setup Wizard
+              </button>
+            </div>
+          )}
 
           {/* Video format picker */}
           {videoMeta && (
@@ -549,16 +601,16 @@ export function AddUrlModal({
             <label className="flex cursor-pointer items-center justify-between rounded-2xl bg-black/[0.035] px-3.5 py-2.5 ring-1 ring-inset ring-[var(--glass-border)] dark:bg-white/[0.035]">
               <div>
                 <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
-                  Keep seeding after completion
+                  Disable seeding after download completes
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)]">
-                  Off by default — stops seeding automatically once 100% finished
+                  Stops uploading automatically the moment the torrent reaches 100%
                 </div>
               </div>
               <input
                 type="checkbox"
-                checked={seedOnComplete}
-                onChange={(e) => setSeedOnComplete(e.target.checked)}
+                checked={!seedOnComplete}
+                onChange={(e) => setSeedOnComplete(!e.target.checked)}
                 className="h-4 w-4 rounded accent-amber-500"
               />
             </label>

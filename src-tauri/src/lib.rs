@@ -6,6 +6,7 @@ mod engine;
 mod limiter;
 mod models;
 mod scheduler;
+mod startup;
 mod torrent;
 mod tray;
 mod video;
@@ -64,6 +65,20 @@ pub fn run() {
 
             if let Some(window) = app.get_webview_window("main") {
                 commands::apply_window_vibrancy(&window, &vibrancy_mode, is_dark);
+
+                let launch_minimized = std::env::args().any(|a| a == "--minimized")
+                    || settings
+                        .get("start_minimized_to_tray")
+                        .map(|v| v == "true")
+                        .unwrap_or(false)
+                        && std::env::args().any(|a| a == "--startup");
+                if launch_minimized {
+                    if commands::is_vibrancy_supported() && minimize_to_tray {
+                        let _ = window.hide();
+                    } else {
+                        let _ = window.minimize();
+                    }
+                }
             }
 
             let manager = DownloadManager::new(app.handle().clone(), Arc::clone(&database));
@@ -87,7 +102,12 @@ pub fn run() {
             // Background queue scheduler, clipboard monitor & local 127.0.0.1 browser bridge
             scheduler::spawn_queue_scheduler(Arc::clone(&database), Arc::clone(&manager));
             clipboard::spawn_clipboard_monitor(app.handle().clone(), Arc::clone(&database));
-            bridge::spawn_bridge_server(Arc::clone(&database), Arc::clone(&manager));
+            bridge::spawn_bridge_server(
+                app.handle().clone(),
+                Arc::clone(&database),
+                Arc::clone(&manager),
+                Arc::clone(&torrent_manager),
+            );
 
             app.manage(database);
             app.manage(manager);
@@ -96,6 +116,10 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // Pop-out progress windows close normally without shutting down or minimizing the main app
+            if window.label() != "main" {
+                return;
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
                 let (is_quitting, minimize_to_tray) = match app.try_state::<TrayState>() {
@@ -160,6 +184,17 @@ pub fn run() {
             commands::get_settings,
             commands::update_settings,
             commands::set_window_vibrancy,
+            commands::get_download,
+            commands::open_download_file,
+            commands::open_download_folder,
+            commands::open_download_popup,
+            commands::set_popup_always_on_top,
+            commands::detect_video_tools,
+            commands::download_ytdlp,
+            commands::verify_ytdlp,
+            commands::save_ytdlp_path,
+            commands::get_startup_status,
+            commands::set_startup_enabled,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Instant Download Manager Free");

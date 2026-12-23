@@ -27,6 +27,7 @@ interface SettingsModalProps {
   settings: AppSettingsMap;
   appInfo: AppInfo | null;
   onSaveSettings: (updates: AppSettingsMap) => Promise<void>;
+  onOpenYtDlpWizard: () => void;
 }
 
 type TabId = "general" | "speed" | "appearance" | "browser" | "storage";
@@ -45,17 +46,30 @@ export function SettingsModal({
   settings,
   appInfo,
   onSaveSettings,
+  onOpenYtDlpWizard,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<TabId>("general");
   const [draft, setDraft] = useState<AppSettingsMap>(settings);
   const [bridge, setBridge] = useState<BridgeConfig | null>(null);
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [startupError, setStartupError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setDraft({ ...settings });
+      setStartupError(null);
       api.getBridgeConfig().then(setBridge).catch(() => {});
+      api
+        .getStartupStatus()
+        .then((st) => {
+          setDraft((prev) => ({
+            ...prev,
+            launch_on_startup: String(st.enabled),
+            start_minimized_to_tray: String(st.start_minimized),
+          }));
+        })
+        .catch(() => {});
     }
   }, [isOpen, settings]);
 
@@ -96,7 +110,15 @@ export function SettingsModal({
 
   const handleSave = async () => {
     setSaving(true);
+    setStartupError(null);
     try {
+      const startupEnabled = draft.launch_on_startup === "true";
+      const startMin = draft.start_minimized_to_tray === "true";
+      await api
+        .setStartupEnabled(startupEnabled, startMin)
+        .catch((err) => {
+          setStartupError(err instanceof Error ? err.message : String(err));
+        });
       await onSaveSettings(draft);
       onClose();
     } finally {
@@ -203,6 +225,32 @@ export function SettingsModal({
                   checked={draft.minimize_to_tray !== "false"}
                   onChange={(v) => setVal("minimize_to_tray", String(v))}
                 />
+                <ToggleRow
+                  label="Disable seeding after download completes"
+                  description="Default for new torrents — stops uploading as soon as they reach 100%."
+                  checked={draft.disable_seeding_after_complete !== "false"}
+                  onChange={(v) => setVal("disable_seeding_after_complete", String(v))}
+                />
+
+                <div className="border-t border-[var(--glass-border)] pt-3.5 flex flex-col gap-3">
+                  <ToggleRow
+                    label="Launch on Windows Startup"
+                    description="Register Instant Download Manager Free in your Windows Run key."
+                    checked={draft.launch_on_startup === "true"}
+                    onChange={(v) => setVal("launch_on_startup", String(v))}
+                  />
+                  <ToggleRow
+                    label="Start minimized to tray"
+                    description="Launch silently to the tray/taskbar when Windows starts."
+                    checked={draft.start_minimized_to_tray === "true"}
+                    onChange={(v) => setVal("start_minimized_to_tray", String(v))}
+                  />
+                  {startupError && (
+                    <div className="text-[11px] text-rose-500 dark:text-rose-300">
+                      {startupError}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -397,20 +445,31 @@ export function SettingsModal({
                 </div>
 
                 <div className="rounded-2xl bg-black/[0.035] p-4 ring-1 ring-inset ring-[var(--glass-border)] dark:bg-white/[0.035]">
-                  <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">
-                    Video Downloader (`yt-dlp`) Status
-                  </div>
-                  <div className="mt-1.5 flex items-center gap-2 text-[12px]">
-                    <span
-                      className={`h-2 w-2 rounded-full ${
-                        appInfo?.ytdlp_path ? "bg-emerald-400" : "bg-amber-400"
-                      }`}
-                    />
-                    <span className="font-mono text-[11.5px] text-[var(--text-secondary)]">
-                      {appInfo?.ytdlp_path
-                        ? appInfo.ytdlp_path
-                        : "Not detected — place yt-dlp.exe next to the app or add to PATH"}
-                    </span>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+                        Video Downloader (`yt-dlp`) Status
+                      </div>
+                      <div className="mt-1.5 flex items-center gap-2 text-[12px]">
+                        <span
+                          className={`h-2 w-2 shrink-0 rounded-full ${
+                            appInfo?.ytdlp_path ? "bg-emerald-400" : "bg-amber-400"
+                          }`}
+                        />
+                        <span className="truncate font-mono text-[11.5px] text-[var(--text-secondary)]">
+                          {appInfo?.ytdlp_path
+                            ? appInfo.ytdlp_path
+                            : "Not detected — use Setup Wizard to download or locate"}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onOpenYtDlpWizard}
+                      className="glass-btn-primary shrink-0 rounded-xl px-3 py-1.5 text-[11.5px] font-semibold"
+                    >
+                      Setup Wizard
+                    </button>
                   </div>
                 </div>
 

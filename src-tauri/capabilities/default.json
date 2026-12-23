@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default capabilities for Instant Download Manager Free",
-  "windows": ["main"],
+  "windows": ["main", "popup-*"],
   "permissions": [
     "core:default",
     "core:window:allow-minimize",
@@ -16,6 +16,8 @@
     "core:window:allow-is-maximized",
     "core:window:allow-start-dragging",
     "core:window:allow-set-theme",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-is-always-on-top",
     "dialog:allow-open",
     "notification:default",
     "clipboard-manager:allow-read-text"

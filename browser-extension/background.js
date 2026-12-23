@@ -23,6 +23,44 @@ async function getCookiesHeader(url) {
   }
 }
 
+function shouldSkipUrl(url) {
+  if (!url || typeof url !== "string") return true;
+  const lower = url.trim().toLowerCase();
+  if (
+    lower.startsWith("blob:") ||
+    lower.startsWith("data:") ||
+    lower.startsWith("file:") ||
+    lower.startsWith("chrome:") ||
+    lower.startsWith("chrome-extension:") ||
+    lower.startsWith("edge:") ||
+    lower.startsWith("about:")
+  ) {
+    return true;
+  }
+  if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+    return true;
+  }
+  if (
+    lower.startsWith("http://127.0.0.1:") ||
+    lower.startsWith("http://localhost:") ||
+    lower.startsWith("https://127.0.0.1:") ||
+    lower.startsWith("https://localhost:")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 4000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function sendToDesktopApp(payload) {
   const config = await getConfig();
   if (!config.token) {
@@ -30,21 +68,25 @@ async function sendToDesktopApp(payload) {
   }
 
   const endpoint = `http://127.0.0.1:${config.port}/api/downloads`;
-  const resp = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-IDM-Token": config.token,
+  const resp = await fetchWithTimeout(
+    endpoint,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-IDM-Token": config.token,
+      },
+      body: JSON.stringify(payload),
     },
-    body: JSON.stringify(payload),
-  });
+    4500
+  );
 
   if (!resp.ok) {
     const data = await resp.json().catch(() => ({}));
     return { ok: false, error: data.error || `HTTP ${resp.status}` };
   }
 
-  const data = await resp.json();
+  const data = await resp.json().catch(() => ({ ok: true }));
   return { ok: true, data };
 }
 
@@ -53,12 +95,7 @@ chrome.downloads.onCreated.addListener(async (item) => {
   if (!config.enabled || !config.token) return;
 
   const url = item.finalUrl || item.url || "";
-  if (!url.startsWith("http://") && !url.startsWith("https://")) return;
-
-  // Skip tiny data/blob or localhost links
-  if (url.startsWith("http://127.0.0.1:") || url.startsWith("http://localhost:")) {
-    return;
-  }
+  if (shouldSkipUrl(url)) return;
 
   // Extract base filename from path if Chrome already knows it
   let filename = "";
@@ -85,7 +122,10 @@ chrome.downloads.onCreated.addListener(async (item) => {
     if (result.ok) {
       // Cancel browser's native download ONLY after the desktop app confirmed receipt
       chrome.downloads.cancel(item.id, () => {
-        chrome.downloads.erase({ id: item.id });
+        void chrome.runtime.lastError;
+        chrome.downloads.erase({ id: item.id }, () => {
+          void chrome.runtime.lastError;
+        });
       });
     }
   } catch {
@@ -97,11 +137,22 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "CHECK_HEALTH") {
     getConfig().then(async (config) => {
       try {
-        const resp = await fetch(`http://127.0.0.1:${config.port}/health`);
-        const data = await resp.json();
-        sendResponse({ online: resp.ok && data.ok === true, data });
+        const resp = await fetchWithTimeout(
+          `http://127.0.0.1:${config.port}/health`,
+          { method: "GET" },
+          2500
+        );
+        const data = await resp.json().catch(() => ({}));
+        const online = resp.ok && data.ok === true;
+        chrome.action.setBadgeText({ text: online ? "" : "OFF" });
+        if (!online) {
+          chrome.action.setBadgeBackgroundColor({ color: "#e11d48" });
+        }
+        sendResponse({ online, hasToken: Boolean(config.token), data });
       } catch {
-        sendResponse({ online: false });
+        chrome.action.setBadgeText({ text: "OFF" });
+        chrome.action.setBadgeBackgroundColor({ color: "#e11d48" });
+        sendResponse({ online: false, hasToken: Boolean(config.token) });
       }
     });
     return true;
@@ -110,6 +161,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "SEND_URL") {
     (async () => {
       const url = String(message.url || "").trim();
+      if (!url || url.toLowerCase().startsWith("blob:") || url.toLowerCase().startsWith("data:")) {
+        sendResponse({ ok: false, error: "Unsupported URL scheme." });
+        return;
+      }
       const cookies = url.startsWith("http") ? await getCookiesHeader(url) : "";
       const res = await sendToDesktopApp({
         url,

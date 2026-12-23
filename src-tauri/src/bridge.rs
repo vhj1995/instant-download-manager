@@ -1,14 +1,17 @@
 use crate::db::Database;
 use crate::engine::DownloadManager;
 use crate::models::{BridgeConfig, CreateDownloadInput};
+use crate::torrent::TorrentManager;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::Arc;
+use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use uuid::Uuid;
 
 pub const DEFAULT_BRIDGE_PORT: u16 = 45721;
+const MAX_BODY_BYTES: usize = 1024 * 1024; // 1 MiB safety cap
 
 #[derive(Debug, Deserialize)]
 struct IncomingBrowserDownload {
@@ -66,7 +69,12 @@ pub fn ensure_bridge_config(db: &Arc<Database>) -> BridgeConfig {
 }
 
 /// Starts a lightweight local-only HTTP endpoint bound strictly to `127.0.0.1`.
-pub fn spawn_bridge_server(db: Arc<Database>, manager: Arc<DownloadManager>) {
+pub fn spawn_bridge_server(
+    app: AppHandle,
+    db: Arc<Database>,
+    manager: Arc<DownloadManager>,
+    torrent: Arc<TorrentManager>,
+) {
     let config = ensure_bridge_config(&db);
     let addr = config.bind_address.clone();
 
@@ -87,39 +95,106 @@ pub fn spawn_bridge_server(db: Arc<Database>, manager: Arc<DownloadManager>) {
             if !peer.ip().is_loopback() {
                 continue;
             }
+            let app_ref = app.clone();
             let db_ref = Arc::clone(&db);
             let mgr_ref = Arc::clone(&manager);
+            let tor_ref = Arc::clone(&torrent);
             tokio::spawn(async move {
-                let _ = handle_connection(stream, db_ref, mgr_ref).await;
+                let _ = handle_connection(stream, app_ref, db_ref, mgr_ref, tor_ref).await;
             });
         }
     });
 }
 
-async fn handle_connection(
-    mut stream: TcpStream,
-    db: Arc<Database>,
-    manager: Arc<DownloadManager>,
-) -> std::io::Result<()> {
-    let mut buf = vec![0u8; 64 * 1024];
-    let n = stream.read(&mut buf).await?;
-    if n == 0 {
-        return Ok(());
+async fn read_http_request(stream: &mut TcpStream) -> std::io::Result<Option<(String, String)>> {
+    let mut buf: Vec<u8> = Vec::with_capacity(8192);
+    let mut tmp = [0u8; 8192];
+    let header_end = loop {
+        let n = stream.read(&mut tmp).await?;
+        if n == 0 {
+            return Ok(None);
+        }
+        buf.extend_from_slice(&tmp[..n]);
+        if let Some(pos) = find_subslice(&buf, b"\r\n\r\n") {
+            break pos;
+        }
+        if buf.len() > 64 * 1024 {
+            return Ok(Some((String::new(), String::new())));
+        }
+    };
+
+    let head = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+    let body_start = header_end + 4;
+
+    let content_length = head
+        .lines()
+        .skip(1)
+        .find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            if k.trim().eq_ignore_ascii_case("content-length") {
+                v.trim().parse::<usize>().ok()
+            } else {
+                None
+            }
+        })
+        .unwrap_or(0)
+        .min(MAX_BODY_BYTES);
+
+    while buf.len() < body_start + content_length {
+        let n = stream.read(&mut tmp).await?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&tmp[..n]);
+        if buf.len() > body_start + MAX_BODY_BYTES {
+            break;
+        }
     }
 
-    let raw = String::from_utf8_lossy(&buf[..n]);
-    let Some((head, body)) = raw.split_once("\r\n\r\n") else {
-        return write_json(&mut stream, 400, "Bad Request", r#"{"ok":false,"error":"Malformed HTTP request"}"#).await;
+    let body_end = (body_start + content_length).min(buf.len());
+    let body = String::from_utf8_lossy(&buf[body_start..body_end]).into_owned();
+    Ok(Some((head, body)))
+}
+
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+async fn handle_connection(
+    mut stream: TcpStream,
+    app: AppHandle,
+    db: Arc<Database>,
+    manager: Arc<DownloadManager>,
+    torrent: Arc<TorrentManager>,
+) -> std::io::Result<()> {
+    let Some((head, body)) = read_http_request(&mut stream).await? else {
+        return Ok(());
     };
+    if head.is_empty() {
+        return write_json(
+            &mut stream,
+            400,
+            "Bad Request",
+            r#"{"ok":false,"error":"Malformed HTTP request"}"#,
+        )
+        .await;
+    }
 
     let mut lines = head.lines();
     let Some(req_line) = lines.next() else {
-        return write_json(&mut stream, 400, "Bad Request", r#"{"ok":false,"error":"Empty request"}"#).await;
+        return write_json(
+            &mut stream,
+            400,
+            "Bad Request",
+            r#"{"ok":false,"error":"Empty request"}"#,
+        )
+        .await;
     };
 
     let mut parts = req_line.split_whitespace();
     let method = parts.next().unwrap_or("");
-    let path = parts.next().unwrap_or("");
+    let raw_path = parts.next().unwrap_or("");
+    let path = raw_path.split('?').next().unwrap_or(raw_path);
 
     let mut headers = HashMap::new();
     for line in lines {
@@ -128,12 +203,13 @@ async fn handle_connection(
         }
     }
 
-    // Handle CORS preflight for Chrome/Edge extension requests
+    // Handle CORS & Chrome/Edge Private Network Access preflight
     if method.eq_ignore_ascii_case("OPTIONS") {
         let resp = "HTTP/1.1 204 No Content\r\n\
                     Access-Control-Allow-Origin: *\r\n\
                     Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
                     Access-Control-Allow-Headers: Content-Type, X-IDM-Token\r\n\
+                    Access-Control-Allow-Private-Network: true\r\n\
                     Connection: close\r\n\r\n";
         stream.write_all(resp.as_bytes()).await?;
         return Ok(());
@@ -185,7 +261,11 @@ async fn handle_connection(
         };
 
         let url = payload.url.trim().to_string();
-        if url.is_empty() || !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("magnet:")) {
+        if url.is_empty()
+            || !(url.starts_with("http://")
+                || url.starts_with("https://")
+                || url.starts_with("magnet:"))
+        {
             return write_json(
                 &mut stream,
                 400,
@@ -205,6 +285,10 @@ async fn handle_connection(
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(8)
             .clamp(1, 16);
+        let disable_seeding = settings
+            .get("disable_seeding_after_complete")
+            .map(|v| v != "false")
+            .unwrap_or(true);
 
         let filename = payload
             .filename
@@ -224,6 +308,19 @@ async fn handle_connection(
             custom_headers.entry("Cookie".to_string()).or_insert(cookies);
         }
 
+        let extra_meta_json = if category == "torrents" {
+            Some(
+                serde_json::json!({
+                    "source": "browser-extension",
+                    "kind": "torrent",
+                    "seed_on_complete": !disable_seeding,
+                })
+                .to_string(),
+            )
+        } else {
+            Some(r#"{"source":"browser-extension"}"#.to_string())
+        };
+
         let start_now = payload.start_immediately.unwrap_or(true);
         let created = match db.create_download(CreateDownloadInput {
             url,
@@ -240,7 +337,7 @@ async fn handle_connection(
             } else {
                 Some(custom_headers)
             },
-            extra_meta_json: Some(r#"{"source":"browser-extension"}"#.to_string()),
+            extra_meta_json,
         }) {
             Ok(item) => item,
             Err(e) => {
@@ -249,8 +346,19 @@ async fn handle_connection(
             }
         };
 
-        if start_now && category != "torrents" {
-            let _ = manager.start_download(created.id.clone()).await;
+        // Notify the UI immediately so the intercepted download appears right away
+        let _ = app.emit("download-created", &created);
+
+        if start_now {
+            if category == "torrents" {
+                let tor = Arc::clone(&torrent);
+                let tid = created.id.clone();
+                tokio::spawn(async move {
+                    let _ = tor.start_or_resume_torrent(&tid).await;
+                });
+            } else {
+                let _ = manager.start_download(created.id.clone()).await;
+            }
         }
 
         let ok_body = serde_json::json!({
@@ -259,10 +367,16 @@ async fn handle_connection(
             "filename": created.filename,
         })
         .to_string();
-        return write_json(&mut stream, 201, "Created", &ok_body).await;
+        return write_json(&mut stream, 200, "OK", &ok_body).await;
     }
 
-    write_json(&mut stream, 404, "Not Found", r#"{"ok":false,"error":"Endpoint not found"}"#).await
+    write_json(
+        &mut stream,
+        404,
+        "Not Found",
+        r#"{"ok":false,"error":"Endpoint not found"}"#,
+    )
+    .await
 }
 
 async fn write_json(
@@ -275,7 +389,9 @@ async fn write_json(
         "HTTP/1.1 {code} {reason}\r\n\
          Content-Type: application/json; charset=utf-8\r\n\
          Access-Control-Allow-Origin: *\r\n\
+         Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
          Access-Control-Allow-Headers: Content-Type, X-IDM-Token\r\n\
+         Access-Control-Allow-Private-Network: true\r\n\
          Content-Length: {}\r\n\
          Connection: close\r\n\r\n{body}",
         body.len()

@@ -162,6 +162,7 @@ export interface CreateTorrentInput {
   total_size: number;
   info_hash?: string;
   trackers?: string[];
+  files?: TorrentFileInfo[];
 }
 
 export interface TorrentPeerStats {
@@ -184,6 +185,29 @@ export interface BridgeConfig {
   port: number;
   token: string;
   bind_address: string;
+}
+
+// Phase 4: yt-dlp Setup Wizard & Startup
+export interface VideoToolsStatus {
+  ytdlp_path: string | null;
+  ytdlp_version: string | null;
+  ytdlp_source: string | null;
+  ffmpeg_path: string | null;
+  ffmpeg_version: string | null;
+  managed_bin_dir: string;
+}
+
+export interface YtDlpDownloadProgress {
+  stage: "starting" | "downloading" | "verifying" | "done" | "error";
+  downloaded_bytes: number;
+  total_bytes: number;
+  percent: number;
+  message: string;
+}
+
+export interface StartupStatus {
+  enabled: boolean;
+  start_minimized: boolean;
 }
 
 export type AppSettingsMap = Record<string, string>;

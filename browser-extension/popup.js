@@ -20,12 +20,18 @@ function showMessage(msg, isError = false) {
 
 async function refreshHealth() {
   chrome.runtime.sendMessage({ type: "CHECK_HEALTH" }, (res) => {
+    void chrome.runtime.lastError;
     const online = Boolean(res && res.online);
     statusBadge.classList.toggle("online", online);
     statusBadge.classList.toggle("offline", !online);
-    statusText.textContent = online ? "Connected" : "Offline";
+    statusText.textContent = online ? "Connected" : "App Offline";
+    if (online && res && res.hasToken === false && !feedback.textContent) {
+      showMessage("Paste the shared token from Settings to enable interception", true);
+    }
   });
 }
+
+let healthTimer = null;
 
 async function init() {
   const stored = await chrome.storage.local.get(["enabled", "port", "token"]);
@@ -33,7 +39,16 @@ async function init() {
   inputPort.value = stored.port || 45721;
   inputToken.value = stored.token || "";
   refreshHealth();
+  healthTimer = setInterval(refreshHealth, 5000);
 }
+
+window.addEventListener("unload", () => {
+  if (healthTimer) clearInterval(healthTimer);
+});
+
+inputManualUrl.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") btnSend.click();
+});
 
 toggleEnabled.addEventListener("change", async () => {
   await chrome.storage.local.set({ enabled: toggleEnabled.checked });

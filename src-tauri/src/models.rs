@@ -162,6 +162,8 @@ pub struct CreateTorrentInput {
     pub total_size: u64,
     pub info_hash: Option<String>,
     pub trackers: Option<Vec<String>>,
+    #[serde(default)]
+    pub files: Option<Vec<TorrentFileInfo>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -187,4 +189,31 @@ pub struct BridgeConfig {
     pub port: u16,
     pub token: String,
     pub bind_address: String,
+}
+
+// --- Phase 4: yt-dlp Setup Wizard & Startup ---
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VideoToolsStatus {
+    pub ytdlp_path: Option<String>,
+    pub ytdlp_version: Option<String>,
+    pub ytdlp_source: Option<String>,
+    pub ffmpeg_path: Option<String>,
+    pub ffmpeg_version: Option<String>,
+    pub managed_bin_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct YtDlpDownloadProgress {
+    pub stage: String, // "starting" | "downloading" | "verifying" | "done" | "error"
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: f64,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StartupStatus {
+    pub enabled: bool,
+    pub start_minimized: bool,
 }

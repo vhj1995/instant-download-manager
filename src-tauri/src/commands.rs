@@ -3,8 +3,10 @@ use crate::db::Database;
 use crate::engine::DownloadManager;
 use crate::models::{
     AppInfo, BridgeConfig, CreateDownloadInput, CreateTorrentInput, DownloadItem, DownloadQueue,
-    StartVideoDownloadInput, TorrentInspectResult, TorrentPeerStats, VideoMetadata,
+    StartVideoDownloadInput, StartupStatus, TorrentInspectResult, TorrentPeerStats,
+    VideoMetadata, VideoToolsStatus,
 };
+use crate::startup;
 use crate::torrent::TorrentManager;
 use crate::tray::TrayState;
 use crate::video::VideoManager;
@@ -12,7 +14,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 static VIBRANCY_SAFE: OnceLock<bool> = OnceLock::new();
 static LAST_VIBRANCY: OnceLock<Mutex<Option<(String, bool)>>> = OnceLock::new();
@@ -430,12 +432,191 @@ pub fn update_settings(
 }
 
 #[tauri::command]
+pub fn get_download(
+    db: State<'_, Arc<Database>>,
+    id: String,
+) -> Result<Option<DownloadItem>, String> {
+    db.get_download(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn open_download_file(db: State<'_, Arc<Database>>, id: String) -> Result<(), String> {
+    let item = db
+        .get_download(&id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Download not found.".to_string())?;
+    let full_path = resolve_download_target(&item);
+    startup::open_file_native(&full_path)
+}
+
+#[tauri::command]
+pub fn open_download_folder(db: State<'_, Arc<Database>>, id: String) -> Result<(), String> {
+    let item = db
+        .get_download(&id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Download not found.".to_string())?;
+    let full_path = resolve_download_target(&item);
+    let fallback_dir = PathBuf::from(&item.save_path);
+    startup::open_folder_native(&full_path, &fallback_dir)
+}
+
+#[tauri::command]
+pub async fn open_download_popup(
+    app: AppHandle,
+    db: State<'_, Arc<Database>>,
+    id: String,
+) -> Result<(), String> {
+    let item = db
+        .get_download(&id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Download not found.".to_string())?;
+
+    let safe_id: String = id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let label = format!("popup-{safe_id}");
+
+    if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.show();
+        let _ = existing.unminimize();
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let url_str = format!("index.html?popup={}", url::form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>());
+    let title = format!("{} — Instant Download Manager", item.filename);
+
+    let win = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url_str.into()))
+        .title(&title)
+        .inner_size(520.0, 390.0)
+        .min_inner_size(440.0, 340.0)
+        .resizable(true)
+        .decorations(false)
+        .transparent(true)
+        .shadow(true)
+        .center()
+        .build()
+        .map_err(|e| format!("Failed to open progress window: {e}"))?;
+
+    let settings = db.get_settings().unwrap_or_default();
+    let mode = settings
+        .get("vibrancy_mode")
+        .map(String::as_str)
+        .unwrap_or("mica");
+    let is_dark = settings.get("theme").map(|t| t == "dark").unwrap_or(true);
+    let _ = apply_window_vibrancy(&win, mode, is_dark);
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_popup_always_on_top(window: WebviewWindow, always_on_top: bool) -> Result<(), String> {
+    window
+        .set_always_on_top(always_on_top)
+        .map_err(|e| e.to_string())
+}
+
+// --- Phase 4: yt-dlp Setup Wizard commands ---
+
+#[tauri::command]
+pub fn detect_video_tools(video: State<'_, Arc<VideoManager>>) -> Result<VideoToolsStatus, String> {
+    Ok(video.detect_tools())
+}
+
+#[tauri::command]
+pub async fn download_ytdlp(video: State<'_, Arc<VideoManager>>) -> Result<VideoToolsStatus, String> {
+    video.download_ytdlp().await
+}
+
+#[tauri::command]
+pub async fn verify_ytdlp(path: String) -> Result<String, String> {
+    let p = path.trim().to_string();
+    if p.is_empty() {
+        return Err("Path cannot be empty.".to_string());
+    }
+    tokio::task::spawn_blocking(move || VideoManager::probe_tool_version(&p))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn save_ytdlp_path(
+    db: State<'_, Arc<Database>>,
+    video: State<'_, Arc<VideoManager>>,
+    path: String,
+) -> Result<VideoToolsStatus, String> {
+    let trimmed = path.trim().to_string();
+    if !trimmed.is_empty() {
+        let p_check = trimmed.clone();
+        tokio::task::spawn_blocking(move || VideoManager::probe_tool_version(&p_check))
+            .await
+            .map_err(|e| e.to_string())??;
+    }
+    let mut updates = HashMap::new();
+    updates.insert("ytdlp_path".to_string(), trimmed);
+    db.update_settings(updates).map_err(|e| e.to_string())?;
+    Ok(video.detect_tools())
+}
+
+// --- Phase 4: Windows Startup commands ---
+
+#[tauri::command]
+pub fn get_startup_status(db: State<'_, Arc<Database>>) -> Result<StartupStatus, String> {
+    let settings = db.get_settings().unwrap_or_default();
+    let start_minimized = settings
+        .get("start_minimized_to_tray")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+    let enabled = startup::is_startup_enabled();
+    Ok(StartupStatus {
+        enabled,
+        start_minimized,
+    })
+}
+
+#[tauri::command]
+pub fn set_startup_enabled(
+    db: State<'_, Arc<Database>>,
+    enabled: bool,
+    start_minimized: bool,
+) -> Result<StartupStatus, String> {
+    startup::set_startup_enabled(enabled, start_minimized)?;
+    let mut updates = HashMap::new();
+    updates.insert("launch_on_startup".to_string(), enabled.to_string());
+    updates.insert(
+        "start_minimized_to_tray".to_string(),
+        start_minimized.to_string(),
+    );
+    db.update_settings(updates).map_err(|e| e.to_string())?;
+    Ok(StartupStatus {
+        enabled,
+        start_minimized,
+    })
+}
+
+#[tauri::command]
 pub fn set_window_vibrancy(
     window: WebviewWindow,
     mode: String,
     is_dark: bool,
 ) -> Result<bool, String> {
     Ok(apply_window_vibrancy(&window, &mode, is_dark))
+}
+
+fn resolve_download_target(item: &DownloadItem) -> PathBuf {
+    let base = PathBuf::from(&item.save_path).join(&item.filename);
+    if base.exists() {
+        return base;
+    }
+    // For single-file torrents whose name matches a nested file inside save_path
+    if item.category == "torrents" {
+        let dir = PathBuf::from(&item.save_path);
+        if dir.exists() {
+            return dir;
+        }
+    }
+    base
 }
 
 fn is_video_item(item: &DownloadItem) -> bool {
