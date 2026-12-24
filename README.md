@@ -2,6 +2,12 @@
 
 A fast, lightweight Windows 11/10 Download Manager inspired by Mister Download Manager, built with **Tauri v2 (Rust)**, **React + TypeScript + Tailwind CSS**, and **local SQLite** (`rusqlite`, portable-friendly). Features **6 selectable full-app themes** (defaulting to **Liquid Glass** over native **Mica/Acrylic vibrancy**), **IDM-style pop-out progress windows**, **pre-download Torrent file-selection wizard**, **`yt-dlp` setup wizard**, and a **Chrome/Edge extension**.
 
+## Screenshots
+
+| Liquid Glass (Default) | Crystal Glass & 6-Theme Selector |
+| --- | --- |
+| ![Liquid Glass Main Window](docs/screenshots/liquid-glass.png) | ![Crystal Glass Theme Selector](docs/screenshots/crystal-glass-themes.png) |
+
 ## Current Status: All 6 Phases Complete (`v0.5.0`)
 - **Phase 1 — UI, Vibrancy & SQLite:** Frameless transparent window with Mica (Acrylic fallback), adaptive Light/Dark Liquid Glass UI, segmented progress bars, and portable-friendly SQLite (`downloads`, `queues`, `settings`). Place an empty `portable.flag` beside the `.exe` to store data in `./data/instant_dm.db`.
 - **Phase 2 — Multi-Threaded HTTP Engine, Limiter, Queues & Tray:** 1–16 parallel Range streams (`reqwest` + `tokio`) with single-stream fallback, resumable chunk offsets across restarts, exponential backoff retry, throttled 250ms events, token-bucket global/queue/per-file speed limiters, scheduled queues, toggleable clipboard monitor, system tray, and native toast notifications.
