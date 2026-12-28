@@ -227,7 +227,7 @@ export function SettingsModal({
               Settings
             </h2>
             <p className="text-[11.5px] text-[var(--text-muted)]">
-              Instant Download Manager Free · v{appInfo?.version ?? "0.8.1"}
+              Instant Download Manager Free · v{appInfo?.version ?? "0.8.2"}
             </p>
           </div>
           <button
@@ -616,7 +616,7 @@ export function SettingsModal({
                       <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
                         Installed version:{" "}
                         <span className="font-mono font-semibold text-[var(--text-primary)]">
-                          v{appInfo?.version ?? "0.8.1"}
+                          v{appInfo?.version ?? "0.8.2"}
                         </span>
                       </div>
                     </div>

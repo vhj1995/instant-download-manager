@@ -105,7 +105,7 @@ export const api = {
     if (isTauri()) return invoke<AppInfo>("get_app_info");
     return {
       name: "Instant Download Manager Free",
-      version: "0.8.1",
+      version: "0.8.2",
       db_path: "%APPDATA%\\com.instantdownloadmanager.free\\instant_dm.db",
       portable_mode: false,
       default_downloads_dir: "C:\\Downloads",
@@ -360,9 +360,9 @@ export const api = {
   async checkGithubUpdate(): Promise<GithubUpdateInfo> {
     if (isTauri()) return invoke<GithubUpdateInfo>("check_github_update");
     return {
-      current_version: "0.8.1",
-      latest_version: "0.8.1",
-      latest_tag: "v0.8.1",
+      current_version: "0.8.2",
+      latest_version: "0.8.2",
+      latest_tag: "v0.8.2",
       update_available: false,
       release_url: "https://github.com/vhj1995/instant-download-manager/releases/latest",
       release_name: null,

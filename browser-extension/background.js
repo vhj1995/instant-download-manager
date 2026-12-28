@@ -1,6 +1,8 @@
 // Zero-config deterministic localhost port list (must match desktop app BRIDGE_PORTS)
+// Note: This extension intentionally never checks for or performs self-updates (no update_url or remote polling).
 const BRIDGE_PORTS = [17835, 17836, 17837, 17838];
 const BYPASS_TTL_MS = 30_000;
+const MAX_DOWNLOAD_AGE_MS = 15_000;
 const HEALTH_POLL_ALARM = "idm-health-poll";
 const CONTEXT_MENU_ID = "download-with-idm-free";
 
@@ -12,6 +14,7 @@ let lastVersion = null;
 
 // Short-lived bypass map (url -> expiry epoch ms) to prevent infinite loops on cancel/offline fallback
 const bypassUrls = new Map();
+const seenDownloadIds = new Set();
 let fallbackPollTimer = null;
 let fallbackPollUntil = 0;
 
@@ -343,9 +346,33 @@ function cancelAndEraseDownload(downloadId) {
   });
 }
 
+function isHistoricalOrCompletedDownload(item) {
+  // Ignore history entries that Chrome/Edge replays on startup or extension reload
+  if (item.state && item.state !== "in_progress") return true;
+  if (item.endTime) return true;
+  if (item.totalBytes > 0 && item.bytesReceived >= item.totalBytes) return true;
+  if (item.startTime) {
+    const startedAt = Date.parse(item.startTime);
+    if (Number.isFinite(startedAt) && Date.now() - startedAt > MAX_DOWNLOAD_AGE_MS) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Seamless interception: cancel native download immediately so browser Save popup never appears
 chrome.downloads.onCreated.addListener((item) => {
   if (!interceptionEnabled) return;
+  if (!item || typeof item.id !== "number") return;
+
+  // Never re-intercept downloads created by this extension (cancel/offline fallback)
+  if (item.byExtensionId && item.byExtensionId === chrome.runtime.id) return;
+
+  // Deduplicate repeated onCreated events for the same download id
+  if (seenDownloadIds.has(item.id)) return;
+
+  // Ignore completed, interrupted, or old downloads restored when the browser starts
+  if (isHistoricalOrCompletedDownload(item)) return;
 
   const url = normalizeUrl(item.finalUrl || item.url);
   const originalUrl = normalizeUrl(item.url);
@@ -356,6 +383,12 @@ chrome.downloads.onCreated.addListener((item) => {
   // 2. If user cancelled in desktop app (or app was offline), let browser handle normally
   if (consumeBypassUrl(url, originalUrl)) {
     return;
+  }
+
+  seenDownloadIds.add(item.id);
+  if (seenDownloadIds.size > 500) {
+    const oldest = seenDownloadIds.values().next().value;
+    if (oldest !== undefined) seenDownloadIds.delete(oldest);
   }
 
   // 3. Immediately cancel & erase browser download so Chrome/Edge shows NO Save popup
