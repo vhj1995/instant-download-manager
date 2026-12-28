@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   CheckSquare,
   Film,
@@ -15,6 +15,7 @@ import type {
   CreateTorrentInput,
   DownloadCategory,
   DownloadQueue,
+  InterceptedDownloadEvent,
   StartVideoDownloadInput,
   TorrentInspectResult,
   VideoMetadata,
@@ -41,6 +42,9 @@ interface AddUrlModalProps {
   onOpenTorrentWizard: (source: string) => void;
   queues: DownloadQueue[];
   prefill?: ClipboardUrlEvent | null;
+  intercepted?: InterceptedDownloadEvent | null;
+  autoFetchVideo?: boolean;
+  onCancelIntercepted?: (url: string) => void;
   onSubmitHttp: (input: CreateDownloadInput) => Promise<void>;
   onSubmitVideo: (input: StartVideoDownloadInput) => Promise<void>;
   onSubmitTorrent: (input: CreateTorrentInput) => Promise<void>;
@@ -60,6 +64,9 @@ export function AddUrlModal({
   onOpenTorrentWizard,
   queues,
   prefill,
+  intercepted,
+  autoFetchVideo = false,
+  onCancelIntercepted,
   onSubmitHttp,
   onSubmitVideo,
   onSubmitTorrent,
@@ -74,6 +81,14 @@ export function AddUrlModal({
   const [startImmediately, setStartImmediately] = useState(defaultAutoStart);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Intercepted / Probe state
+  const [probing, setProbing] = useState(false);
+  const [probedSize, setProbedSize] = useState<number>(0);
+  const [probedMime, setProbedMime] = useState<string | null>(null);
+  const [customHeaders, setCustomHeaders] = useState<Record<string, string> | undefined>(undefined);
+  const filenameEditedRef = useRef(false);
+  const probeIdRef = useRef(0);
 
   // Video (yt-dlp) state
   const [fetchingVideo, setFetchingVideo] = useState(false);
@@ -91,11 +106,14 @@ export function AddUrlModal({
 
   useEffect(() => {
     if (isOpen) {
-      const initialUrl = prefill?.url ?? "";
+      const initialUrl = intercepted?.url ?? prefill?.url ?? "";
+      const initialFilename =
+        intercepted?.filename ??
+        prefill?.filename ??
+        (initialUrl ? inferFilenameFromUrl(initialUrl) : "");
       setUrl(initialUrl);
-      setFilename(
-        prefill?.filename ?? (initialUrl ? inferFilenameFromUrl(initialUrl) : "")
-      );
+      setFilename(initialFilename);
+      filenameEditedRef.current = false;
       setSavePath(defaultSavePath);
       setCategory(
         (prefill?.category as DownloadCategory) ||
@@ -104,13 +122,79 @@ export function AddUrlModal({
       setConnections(defaultConnections);
       setSpeedLimitMb(0);
       setQueueId(queues[0]?.id ?? "queue-main");
-      setStartImmediately(defaultAutoStart);
+      setStartImmediately(intercepted ? true : defaultAutoStart);
       setVideoMeta(null);
       setSelectedFormatId("");
       setTorrentMeta(null);
       setSelectedFileIndices([]);
       setSeedOnComplete(!disableSeedingDefault);
+      setProbedSize(intercepted?.fileSize && intercepted.fileSize > 0 ? intercepted.fileSize : 0);
+      setProbedMime(intercepted?.mimeType ?? null);
+      setCustomHeaders(intercepted?.headers ?? undefined);
+      setProbing(false);
       setError(null);
+
+      const currentProbeId = ++probeIdRef.current;
+
+      // Auto-fetch metadata for intercepted direct HTTP downloads
+      if (
+        intercepted?.url &&
+        /^https?:\/\//i.test(intercepted.url) &&
+        !isVideoPlatformUrl(intercepted.url) &&
+        !isTorrentSource(intercepted.url)
+      ) {
+        setProbing(true);
+        api
+          .probeDownloadInfo(intercepted.url, intercepted.headers ?? null)
+          .then((info) => {
+            if (probeIdRef.current !== currentProbeId) return;
+            if (!filenameEditedRef.current && info.filename && info.filename !== "download.bin") {
+              setFilename(info.filename);
+            }
+            if (info.total_size > 0) {
+              setProbedSize(info.total_size);
+            }
+            if (info.mime_type) {
+              setProbedMime(info.mime_type);
+            }
+          })
+          .catch(() => {
+            // Silently keep fallback filename/size if server rejects HEAD/range probe
+          })
+          .finally(() => {
+            if (probeIdRef.current === currentProbeId) {
+              setProbing(false);
+            }
+          });
+      }
+
+      // Auto-fetch video formats when invoked from YouTube extension button
+      if (autoFetchVideo && initialUrl && isVideoPlatformUrl(initialUrl) && ytdlpAvailable) {
+        setFetchingVideo(true);
+        api
+          .fetchVideoFormats(initialUrl)
+          .then((meta) => {
+            if (probeIdRef.current !== currentProbeId) return;
+            setVideoMeta(meta);
+            setFilename(meta.title);
+            setCategory("videos");
+            if (meta.formats.length > 0) {
+              setSelectedFormatId(meta.formats[0].format_id);
+            }
+          })
+          .catch((err) => {
+            if (probeIdRef.current !== currentProbeId) return;
+            const msg = err instanceof Error ? err.message : String(err);
+            setError(msg);
+          })
+          .finally(() => {
+            if (probeIdRef.current === currentProbeId) {
+              setFetchingVideo(false);
+            }
+          });
+      }
+    } else {
+      probeIdRef.current++;
     }
   }, [
     isOpen,
@@ -120,6 +204,9 @@ export function AddUrlModal({
     disableSeedingDefault,
     queues,
     prefill,
+    intercepted,
+    autoFetchVideo,
+    ytdlpAvailable,
   ]);
 
   const selectedTorrentBytes = useMemo(() => {
@@ -132,11 +219,21 @@ export function AddUrlModal({
 
   if (!isOpen) return null;
 
+  const handleCancel = () => {
+    if (intercepted?.url && onCancelIntercepted) {
+      onCancelIntercepted(intercepted.url);
+    }
+    onClose();
+  };
+
   const handleUrlChange = (val: string) => {
     setUrl(val);
     setError(null);
     setVideoMeta(null);
     setTorrentMeta(null);
+    setProbedSize(0);
+    setProbedMime(null);
+    filenameEditedRef.current = false;
     if (val.trim()) {
       setFilename(inferFilenameFromUrl(val));
       setCategory(inferCategoryFromUrl(val));
@@ -283,7 +380,9 @@ export function AddUrlModal({
         max_connections: Math.max(1, Math.min(16, connections)),
         speed_limit_bps:
           speedLimitMb > 0 ? Math.round(speedLimitMb * 1024 * 1024) : 0,
+        total_size: probedSize > 0 ? probedSize : undefined,
         start_immediately: startImmediately,
+        custom_headers: customHeaders,
       });
       onClose();
     } catch (err) {
@@ -296,7 +395,7 @@ export function AddUrlModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-md animate-fade-in"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onMouseDown={(e) => e.target === e.currentTarget && handleCancel()}
     >
       <div className="glass-panel-strong flex max-h-[90vh] w-full max-w-[580px] flex-col overflow-hidden rounded-3xl animate-modal-in">
         {/* Header */}
@@ -338,7 +437,7 @@ export function AddUrlModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCancel}
             className="flex h-8 w-8 items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--glass-bg-hover)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
@@ -553,6 +652,37 @@ export function AddUrlModal({
             </div>
           )}
 
+          {/* Probing / Resolved File Info indicator */}
+          {(probing || probedSize > 0 || (intercepted && !detectedVideo && !detectedTorrent)) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-sky-500/10 px-3 py-2 text-[11.5px] ring-1 ring-inset ring-sky-400/30">
+              {probing ? (
+                <span className="inline-flex items-center gap-2 text-sky-700 dark:text-sky-200">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Fetching file info...
+                </span>
+              ) : (
+                <span className="text-[var(--text-secondary)]">
+                  {probedSize > 0 ? (
+                    <>
+                      File size:{" "}
+                      <strong className="tabular-nums text-[var(--text-primary)]">
+                        {formatBytes(probedSize)}
+                      </strong>
+                    </>
+                  ) : (
+                    "File size: Unknown"
+                  )}
+                  {probedMime ? ` · ${probedMime}` : ""}
+                </span>
+              )}
+              {intercepted && (
+                <span className="text-[10.5px] text-[var(--text-muted)]">
+                  Cancel sends download back to browser
+                </span>
+              )}
+            </div>
+          )}
+
           {/* Save As + Category */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
@@ -562,7 +692,10 @@ export function AddUrlModal({
               <input
                 type="text"
                 value={filename}
-                onChange={(e) => setFilename(e.target.value)}
+                onChange={(e) => {
+                  filenameEditedRef.current = true;
+                  setFilename(e.target.value);
+                }}
                 placeholder="Auto-detected"
                 className="glass-input w-full rounded-xl px-3 py-2 text-[12.5px]"
               />
@@ -727,7 +860,7 @@ export function AddUrlModal({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleCancel}
                 className="glass-pill rounded-xl px-3.5 py-2 text-[12.5px] font-medium text-[var(--text-secondary)]"
               >
                 Cancel
@@ -743,7 +876,9 @@ export function AddUrlModal({
                     ? "Download Video"
                     : detectedTorrent || torrentMeta
                       ? "Start Torrent"
-                      : "Add Download"}
+                      : intercepted
+                        ? "Download"
+                        : "Add Download"}
               </button>
             </div>
           </div>

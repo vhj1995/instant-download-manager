@@ -221,3 +221,26 @@ pub struct StartupStatus {
     pub enabled: bool,
     pub start_minimized: bool,
 }
+
+// --- Phase 9: Probe Info & GitHub Update Check ---
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProbeDownloadInfo {
+    pub filename: String,
+    pub total_size: u64,
+    pub supports_ranges: bool,
+    pub mime_type: Option<String>,
+    pub final_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GithubUpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub latest_tag: String,
+    pub update_available: bool,
+    pub release_url: String,
+    pub release_name: Option<String>,
+    pub release_notes: Option<String>,
+    pub published_at: Option<String>,
+}

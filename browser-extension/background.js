@@ -1,47 +1,75 @@
-const DEFAULT_CONFIG = {
-  enabled: true,
-  port: 45721,
-  token: "",
-};
-
+// Zero-config deterministic localhost port list (must match desktop app BRIDGE_PORTS)
+const BRIDGE_PORTS = [17835, 17836, 17837, 17838];
+const BYPASS_TTL_MS = 30_000;
+const HEALTH_POLL_ALARM = "idm-health-poll";
 const CONTEXT_MENU_ID = "download-with-idm-free";
 
-// In-memory config cache so downloads.onCreated can pause synchronously with zero async delay
-let cachedConfig = { ...DEFAULT_CONFIG };
-const bypassingIds = new Set();
+// In-memory state for synchronous downloads.onCreated interception checks
+let interceptionEnabled = true;
+let activePort = null;
+let bridgeOnline = false;
+let lastVersion = null;
 
-function hydrateConfig() {
-  chrome.storage.local.get(["enabled", "port", "token"], (stored) => {
+// Short-lived bypass map (url -> expiry epoch ms) to prevent infinite loops on cancel/offline fallback
+const bypassUrls = new Map();
+let fallbackPollTimer = null;
+let fallbackPollUntil = 0;
+
+function normalizeUrl(url) {
+  return String(url || "").trim();
+}
+
+function pruneBypassUrls() {
+  const now = Date.now();
+  for (const [key, expiresAt] of bypassUrls.entries()) {
+    if (expiresAt <= now) {
+      bypassUrls.delete(key);
+    }
+  }
+}
+
+function addBypassUrl(url) {
+  const key = normalizeUrl(url);
+  if (!key) return;
+  pruneBypassUrls();
+  bypassUrls.set(key, Date.now() + BYPASS_TTL_MS);
+}
+
+function consumeBypassUrl(...candidates) {
+  pruneBypassUrls();
+  for (const raw of candidates) {
+    const key = normalizeUrl(raw);
+    if (key && bypassUrls.has(key)) {
+      bypassUrls.delete(key);
+      return true;
+    }
+  }
+  return false;
+}
+
+function hydrateState() {
+  chrome.storage.local.get(["enabled", "activePort"], (stored) => {
     void chrome.runtime.lastError;
-    cachedConfig = {
-      enabled: stored?.enabled !== false,
-      port: Number(stored?.port) || DEFAULT_CONFIG.port,
-      token: typeof stored?.token === "string" ? stored.token.trim() : "",
-    };
+    interceptionEnabled = stored?.enabled !== false;
+    const savedPort = Number(stored?.activePort);
+    if (BRIDGE_PORTS.includes(savedPort)) {
+      activePort = savedPort;
+    }
   });
 }
 
-hydrateConfig();
+hydrateState();
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
-  if (changes.enabled) cachedConfig.enabled = changes.enabled.newValue !== false;
-  if (changes.port) cachedConfig.port = Number(changes.port.newValue) || DEFAULT_CONFIG.port;
-  if (changes.token) {
-    cachedConfig.token =
-      typeof changes.token.newValue === "string" ? changes.token.newValue.trim() : "";
+  if (changes.enabled) {
+    interceptionEnabled = changes.enabled.newValue !== false;
+  }
+  if (changes.activePort) {
+    const next = Number(changes.activePort.newValue);
+    activePort = BRIDGE_PORTS.includes(next) ? next : null;
   }
 });
-
-async function getConfig() {
-  const stored = await chrome.storage.local.get(["enabled", "port", "token"]);
-  cachedConfig = {
-    enabled: stored.enabled !== false,
-    port: Number(stored.port) || DEFAULT_CONFIG.port,
-    token: typeof stored.token === "string" ? stored.token.trim() : "",
-  };
-  return cachedConfig;
-}
 
 function registerContextMenu() {
   chrome.contextMenus.removeAll(() => {
@@ -59,15 +87,43 @@ function registerContextMenu() {
   });
 }
 
+function ensurePeriodicAlarm() {
+  if (chrome.alarms) {
+    chrome.alarms.create(HEALTH_POLL_ALARM, { periodInMinutes: 0.5 });
+  }
+}
+
 chrome.runtime.onInstalled.addListener(() => {
-  hydrateConfig();
+  hydrateState();
   registerContextMenu();
+  ensurePeriodicAlarm();
+  discoverBridgePort();
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  hydrateConfig();
+  hydrateState();
   registerContextMenu();
+  ensurePeriodicAlarm();
+  discoverBridgePort();
 });
+
+if (chrome.alarms) {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === HEALTH_POLL_ALARM) {
+      discoverBridgePort().then((res) => {
+        if (res.online) pollFallbackUrlsOnce();
+      });
+    }
+  });
+}
+
+function setBadge(online) {
+  bridgeOnline = online;
+  chrome.action.setBadgeText({ text: online ? "" : "OFF" });
+  if (!online) {
+    chrome.action.setBadgeBackgroundColor({ color: "#d97706" });
+  }
+}
 
 function showNotification(title, message) {
   chrome.notifications.create(
@@ -89,10 +145,11 @@ function shouldSkipUrl(url) {
   if (
     lower.startsWith("blob:") ||
     lower.startsWith("data:") ||
-    lower.startsWith("file:") ||
     lower.startsWith("chrome:") ||
     lower.startsWith("chrome-extension:") ||
     lower.startsWith("edge:") ||
+    lower.startsWith("edge-extension:") ||
+    lower.startsWith("file:") ||
     lower.startsWith("about:")
   ) {
     return true;
@@ -121,7 +178,7 @@ async function getCookiesHeader(url) {
   }
 }
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 1500) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 1000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -131,44 +188,153 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 1500) {
   }
 }
 
-async function sendToDesktopApp(payload, timeoutMs = 1500) {
-  const config = await getConfig();
-  if (!config.token) {
-    return { ok: false, error: "Shared token not configured in extension popup." };
+async function probePort(port, timeoutMs = 600) {
+  const start = Date.now();
+  try {
+    const resp = await fetchWithTimeout(
+      `http://127.0.0.1:${port}/health`,
+      { method: "GET" },
+      timeoutMs
+    );
+    if (!resp.ok) return null;
+    const data = await resp.json().catch(() => null);
+    if (!data) return null;
+    const isIdm = data.app === "idm-free" || data.ok === true;
+    const isOk = data.status === "ok" || data.ok === true;
+    if (!isIdm || !isOk) return null;
+    return {
+      port,
+      version: data.version || null,
+      latencyMs: Date.now() - start,
+      data,
+    };
+  } catch {
+    return null;
   }
-
-  const endpoint = `http://127.0.0.1:${config.port}/api/downloads`;
-  const resp = await fetchWithTimeout(
-    endpoint,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-IDM-Token": config.token,
-      },
-      body: JSON.stringify(payload),
-    },
-    timeoutMs
-  );
-
-  if (!resp.ok) {
-    const data = await resp.json().catch(() => ({}));
-    return { ok: false, error: data.error || `HTTP ${resp.status}` };
-  }
-
-  const data = await resp.json().catch(() => ({ ok: true }));
-  return { ok: true, data };
 }
 
-function resumeNativeDownload(downloadId) {
-  bypassingIds.add(downloadId);
-  chrome.downloads.resume(downloadId, () => {
+let discoverInFlight = null;
+
+async function discoverBridgePort() {
+  if (discoverInFlight) return discoverInFlight;
+  discoverInFlight = (async () => {
+    const orderedPorts = [];
+    if (activePort && BRIDGE_PORTS.includes(activePort)) {
+      orderedPorts.push(activePort);
+    }
+    for (const p of BRIDGE_PORTS) {
+      if (!orderedPorts.includes(p)) orderedPorts.push(p);
+    }
+
+    for (const port of orderedPorts) {
+      const hit = await probePort(port, 500);
+      if (hit) {
+        activePort = hit.port;
+        lastVersion = hit.version;
+        setBadge(true);
+        chrome.storage.local.set({ activePort: hit.port });
+        return {
+          online: true,
+          port: hit.port,
+          version: hit.version,
+          latencyMs: hit.latencyMs,
+          enabled: interceptionEnabled,
+        };
+      }
+    }
+
+    setBadge(false);
+    return {
+      online: false,
+      port: null,
+      version: null,
+      latencyMs: null,
+      enabled: interceptionEnabled,
+    };
+  })();
+
+  try {
+    return await discoverInFlight;
+  } finally {
+    discoverInFlight = null;
+  }
+}
+
+async function sendIntercept(payload, timeoutMs = 2000) {
+  // Always verify / auto-discover right before sending
+  const health = await discoverBridgePort();
+  if (!health.online || !health.port) {
+    return { ok: false, offline: true, error: "App Offline" };
+  }
+
+  try {
+    const resp = await fetchWithTimeout(
+      `http://127.0.0.1:${health.port}/intercept`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      timeoutMs
+    );
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      return { ok: false, offline: false, error: data.error || `HTTP ${resp.status}` };
+    }
+    const data = await resp.json().catch(() => ({ ok: true }));
+    startFallbackPollingBurst(180_000);
+    return { ok: true, data, port: health.port };
+  } catch {
+    setBadge(false);
+    return { ok: false, offline: true, error: "App Offline" };
+  }
+}
+
+function triggerBrowserFallback(url, originalUrl) {
+  const target = normalizeUrl(url || originalUrl);
+  if (!target || shouldSkipUrl(target)) return;
+  addBypassUrl(target);
+  if (originalUrl && normalizeUrl(originalUrl) !== target) {
+    addBypassUrl(originalUrl);
+  }
+  chrome.downloads.download({ url: target }, () => {
     void chrome.runtime.lastError;
-    setTimeout(() => bypassingIds.delete(downloadId), 5000);
   });
 }
 
-function cancelAndEraseNativeDownload(downloadId) {
+async function pollFallbackUrlsOnce() {
+  if (!activePort) return;
+  try {
+    const resp = await fetchWithTimeout(
+      `http://127.0.0.1:${activePort}/fallback-urls`,
+      { method: "GET" },
+      800
+    );
+    if (!resp.ok) return;
+    const data = await resp.json().catch(() => null);
+    if (!data || !Array.isArray(data.urls) || data.urls.length === 0) return;
+    for (const url of data.urls) {
+      triggerBrowserFallback(url);
+    }
+  } catch {
+    // Ignore transient network errors while polling
+  }
+}
+
+function startFallbackPollingBurst(durationMs = 180_000) {
+  fallbackPollUntil = Math.max(fallbackPollUntil, Date.now() + durationMs);
+  if (fallbackPollTimer) return;
+  fallbackPollTimer = setInterval(async () => {
+    if (Date.now() > fallbackPollUntil) {
+      clearInterval(fallbackPollTimer);
+      fallbackPollTimer = null;
+      return;
+    }
+    await pollFallbackUrlsOnce();
+  }, 1200);
+}
+
+function cancelAndEraseDownload(downloadId) {
   chrome.downloads.cancel(downloadId, () => {
     void chrome.runtime.lastError;
     chrome.downloads.erase({ id: downloadId }, () => {
@@ -177,53 +343,50 @@ function cancelAndEraseNativeDownload(downloadId) {
   });
 }
 
+// Seamless interception: cancel native download immediately so browser Save popup never appears
 chrome.downloads.onCreated.addListener((item) => {
-  if (bypassingIds.has(item.id)) return;
-  if (!cachedConfig.enabled || !cachedConfig.token) return;
+  if (!interceptionEnabled) return;
 
-  const url = item.finalUrl || item.url || "";
+  const url = normalizeUrl(item.finalUrl || item.url);
+  const originalUrl = normalizeUrl(item.url);
+
+  // 1. Ignore unsupported/internal schemes
   if (shouldSkipUrl(url)) return;
 
-  // Pause IMMEDIATELY (synchronously before any async work) so Chrome/Edge stops downloading
-  // while we hand off to the desktop app within 1.5s.
-  chrome.downloads.pause(item.id, () => {
-    void chrome.runtime.lastError;
-  });
+  // 2. If user cancelled in desktop app (or app was offline), let browser handle normally
+  if (consumeBypassUrl(url, originalUrl)) {
+    return;
+  }
 
+  // 3. Immediately cancel & erase browser download so Chrome/Edge shows NO Save popup
+  cancelAndEraseDownload(item.id);
+
+  // 4. Forward metadata to desktop app Add New dialog
   (async () => {
     let filename = "";
     if (item.filename) {
       const parts = item.filename.split(/[\\/]/);
       filename = parts[parts.length - 1] || "";
     }
-
     const cookies = await getCookiesHeader(url);
     const referrer = item.referrer || "";
 
-    try {
-      const result = await sendToDesktopApp(
-        {
-          url,
-          filename: filename || undefined,
-          referrer: referrer || undefined,
-          cookies: cookies || undefined,
-          headers: {
-            "User-Agent": navigator.userAgent,
-          },
-          start_immediately: true,
-        },
-        1500
-      );
+    const result = await sendIntercept({
+      url,
+      filename: filename || undefined,
+      referrer: referrer || undefined,
+      mimeType: item.mime || undefined,
+      fileSize: typeof item.totalBytes === "number" && item.totalBytes > 0 ? item.totalBytes : undefined,
+      source: "browser",
+      cookies: cookies || undefined,
+      headers: {
+        "User-Agent": navigator.userAgent,
+      },
+    });
 
-      if (result.ok) {
-        cancelAndEraseNativeDownload(item.id);
-      } else {
-        // Bridge rejected or token mismatch — resume native browser download cleanly
-        resumeNativeDownload(item.id);
-      }
-    } catch {
-      // Desktop app is offline or timed out — fall back gracefully to browser download
-      resumeNativeDownload(item.id);
+    // 5. If desktop app is offline or unreachable, hand back to browser seamlessly
+    if (!result.ok) {
+      triggerBrowserFallback(url, originalUrl);
     }
   })();
 });
@@ -232,39 +395,35 @@ chrome.downloads.onCreated.addListener((item) => {
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== CONTEXT_MENU_ID) return;
 
-  const url = (info.linkUrl || info.srcUrl || info.pageUrl || "").trim();
+  const url = normalizeUrl(info.linkUrl || info.srcUrl || info.pageUrl);
   if (!url || (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("magnet:"))) {
     showNotification("Instant Download Manager Free", "No supported link or media URL found.");
     return;
   }
 
-  const cookies = url.startsWith("http") ? await getCookiesHeader(url) : "";
   const referrer = info.pageUrl || tab?.url || "";
+  const lower = url.toLowerCase();
+  const source = lower.includes("instagram.com/") && (lower.includes("/reel/") || lower.includes("/reels/") || lower.includes("/p/"))
+    ? "instagram"
+    : lower.includes("youtube.com/") || lower.includes("youtu.be/")
+      ? "youtube"
+      : "context-menu";
 
-  try {
-    const res = await sendToDesktopApp(
-      {
-        url,
-        referrer: referrer || undefined,
-        cookies: cookies || undefined,
-        headers: { "User-Agent": navigator.userAgent },
-        start_immediately: true,
-      },
-      2500
+  const cookies = url.startsWith("http") ? await getCookiesHeader(url) : "";
+  const res = await sendIntercept({
+    url,
+    referrer: referrer || undefined,
+    source,
+    cookies: cookies || undefined,
+    headers: { "User-Agent": navigator.userAgent },
+  });
+
+  if (res.ok) {
+    showNotification(
+      "Sent to Instant Download Manager Free",
+      res.data?.filename ? `Opened: ${res.data.filename}` : "Opened in desktop app."
     );
-
-    if (res.ok) {
-      showNotification(
-        "Sent to Instant Download Manager Free",
-        res.data?.filename ? `Queued: ${res.data.filename}` : "Download sent to desktop app."
-      );
-    } else {
-      showNotification(
-        "Could not send download",
-        res.error || "Check that the desktop app is running and the token matches."
-      );
-    }
-  } catch {
+  } else {
     showNotification(
       "App Offline",
       "Start Instant Download Manager Free to download this link."
@@ -272,50 +431,29 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   }
 });
 
-async function checkBridgeHealth() {
-  const config = await getConfig();
-  const start = Date.now();
-  try {
-    const resp = await fetchWithTimeout(
-      `http://127.0.0.1:${config.port}/health`,
-      { method: "GET" },
-      1500
-    );
-    const data = await resp.json().catch(() => ({}));
-    const latencyMs = Date.now() - start;
-    const online = resp.ok && data.ok === true;
-    chrome.action.setBadgeText({ text: online ? "" : "OFF" });
-    if (!online) {
-      chrome.action.setBadgeBackgroundColor({ color: "#e11d48" });
-    }
-    return { online, hasToken: Boolean(config.token), latencyMs, data };
-  } catch {
-    chrome.action.setBadgeText({ text: "OFF" });
-    chrome.action.setBadgeBackgroundColor({ color: "#e11d48" });
-    return { online: false, hasToken: Boolean(config.token), latencyMs: null };
-  }
-}
-
+// Handle messages from popup and content scripts (YouTube / Instagram buttons)
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "CHECK_HEALTH" || message?.type === "TEST_CONNECTION") {
-    checkBridgeHealth().then(sendResponse);
+    discoverBridgePort().then(sendResponse);
     return true;
   }
 
-  if (message?.type === "SEND_URL") {
+  if (message?.type === "SEND_MEDIA_URL" || message?.type === "SEND_URL") {
     (async () => {
-      const url = String(message.url || "").trim();
-      if (!url || url.toLowerCase().startsWith("blob:") || url.toLowerCase().startsWith("data:")) {
+      const url = normalizeUrl(message.url);
+      if (!url || (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("magnet:"))) {
         sendResponse({ ok: false, error: "Unsupported URL scheme." });
         return;
       }
+      const source = String(message.source || "popup").toLowerCase();
       const cookies = url.startsWith("http") ? await getCookiesHeader(url) : "";
-      const res = await sendToDesktopApp(
+      const res = await sendIntercept(
         {
           url,
+          referrer: message.referrer || undefined,
+          source,
           cookies: cookies || undefined,
           headers: { "User-Agent": navigator.userAgent },
-          start_immediately: true,
         },
         2500
       );
@@ -324,3 +462,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
 });
+
+// Kick off auto-discovery immediately when the service worker loads
+discoverBridgePort();

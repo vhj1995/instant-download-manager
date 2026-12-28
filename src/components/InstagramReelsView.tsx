@@ -30,6 +30,7 @@ interface InstagramReelsViewProps {
   ytdlpAvailable: boolean;
   cookiesPath: string;
   prefillUrl?: string | null;
+  autoFetchPrefill?: boolean;
   onConsumePrefill?: () => void;
   onSaveCookiesPath: (path: string) => Promise<void>;
   onOpenYtDlpWizard: () => void;
@@ -51,6 +52,7 @@ export function InstagramReelsView({
   ytdlpAvailable,
   cookiesPath,
   prefillUrl,
+  autoFetchPrefill = false,
   onConsumePrefill,
   onSaveCookiesPath,
   onOpenYtDlpWizard,
@@ -78,15 +80,35 @@ export function InstagramReelsView({
     }
   }, [ytdlpAvailable, autoPrompted, onOpenYtDlpWizard]);
 
-  // Populate prefilled Reel URL from clipboard monitor
+  // Populate prefilled Reel URL from clipboard monitor or browser extension button
   useEffect(() => {
     if (prefillUrl && prefillUrl.trim()) {
-      setUrl(prefillUrl.trim());
+      const target = prefillUrl.trim();
+      setUrl(target);
       setMetadata(null);
       setError(null);
       onConsumePrefill?.();
+
+      if (autoFetchPrefill && ytdlpAvailable && isInstagramReelUrl(target)) {
+        setFetching(true);
+        api
+          .fetchVideoFormats(target, cookiesPath.trim() || undefined)
+          .then((meta) => {
+            setMetadata(meta);
+            if (meta.formats.length > 0) {
+              setSelectedFormatId(meta.formats[0].format_id);
+            }
+          })
+          .catch((err) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            setError(msg);
+          })
+          .finally(() => {
+            setFetching(false);
+          });
+      }
     }
-  }, [prefillUrl, onConsumePrefill]);
+  }, [prefillUrl, autoFetchPrefill, ytdlpAvailable, cookiesPath, onConsumePrefill]);
 
   const handlePaste = async () => {
     try {

@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import {
   Check,
-  Copy,
+  CheckCircle2,
   Database,
+  DownloadCloud,
+  ExternalLink,
   FolderOpen,
   Gauge,
   Globe,
+  Loader2,
   Moon,
   Palette,
   RefreshCw,
@@ -19,6 +22,7 @@ import {
   type AppSettingsMap,
   type AppTheme,
   type BridgeConfig,
+  type GithubUpdateInfo,
   type VibrancyMode,
 } from "../types";
 import { api } from "../services/api";
@@ -32,7 +36,10 @@ interface SettingsModalProps {
   onOpenYtDlpWizard: () => void;
 }
 
-type TabId = "general" | "speed" | "appearance" | "browser" | "storage";
+type TabId = "general" | "speed" | "appearance" | "browser" | "updates" | "storage";
+
+const GITHUB_RELEASES_URL =
+  "https://github.com/vhj1995/instant-download-manager/releases/latest";
 
 const UI_THEMES: {
   id: AppTheme;
@@ -97,6 +104,7 @@ const TABS: { id: TabId; label: string; icon: typeof SlidersHorizontal }[] = [
   { id: "speed", label: "Connections & Speed", icon: Gauge },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "browser", label: "Browser & Extras", icon: Globe },
+  { id: "updates", label: "Updates", icon: DownloadCloud },
   { id: "storage", label: "Storage & DB", icon: Database },
 ];
 
@@ -111,9 +119,14 @@ export function SettingsModal({
   const [tab, setTab] = useState<TabId>("general");
   const [draft, setDraft] = useState<AppSettingsMap>(settings);
   const [bridge, setBridge] = useState<BridgeConfig | null>(null);
-  const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [startupError, setStartupError] = useState<string | null>(null);
+
+  // Updates tab state
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<GithubUpdateInfo | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -160,17 +173,27 @@ export function SettingsModal({
     if (picked) setVal("default_save_path", picked);
   };
 
-  const handleCopyToken = async () => {
-    if (!bridge?.token) return;
-    await navigator.clipboard.writeText(bridge.token).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+  const handleCheckForUpdates = async () => {
+    setCheckingUpdate(true);
+    setUpdateError(null);
+    setUpdateDismissed(false);
+    try {
+      const info = await api.checkGithubUpdate();
+      setUpdateInfo(info);
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCheckingUpdate(false);
+    }
   };
 
-  const handleRegenerateToken = async () => {
-    const next = await api.regenerateBridgeToken();
-    setBridge(next);
-    setVal("bridge_token", next.token);
+  const handleOpenReleasePage = async (url?: string) => {
+    const target = url || updateInfo?.release_url || GITHUB_RELEASES_URL;
+    try {
+      await api.openExternalUrl(target);
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const handleSave = async () => {
@@ -204,7 +227,7 @@ export function SettingsModal({
               Settings
             </h2>
             <p className="text-[11.5px] text-[var(--text-muted)]">
-              Instant Download Manager Free · v{appInfo?.version ?? "0.7.2"}
+              Instant Download Manager Free · v{appInfo?.version ?? "0.8.1"}
             </p>
           </div>
           <button
@@ -534,44 +557,16 @@ export function SettingsModal({
                 <div className="rounded-2xl bg-black/[0.035] p-4 ring-1 ring-inset ring-[var(--glass-border)] dark:bg-white/[0.035]">
                   <ToggleRow
                     label="Enable Chrome/Edge Extension Bridge"
-                    description={`Listens strictly on 127.0.0.1:${bridge?.port ?? 45721} with token auth.`}
+                    description={`Zero-config local bridge listening on 127.0.0.1:${bridge?.port ?? 17835} (auto-fallback 17835–17838).`}
                     checked={draft.bridge_enabled !== "false"}
                     onChange={(v) => setVal("bridge_enabled", String(v))}
                   />
 
-                  <div className="mt-3">
-                    <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-muted)]">
-                      Shared Token (paste into the extension popup)
-                    </label>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        readOnly
-                        value={bridge?.token ?? ""}
-                        className="glass-input flex-1 rounded-xl px-3 py-2 font-mono text-[11.5px]"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleCopyToken}
-                        title="Copy token"
-                        className="glass-pill inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-2 text-[12px] font-medium"
-                      >
-                        {copied ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-500" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                        <span>{copied ? "Copied" : "Copy"}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleRegenerateToken}
-                        title="Generate new shared token"
-                        className="glass-pill flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)]"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-emerald-500/10 px-3 py-2 text-[11.5px] text-emerald-700 ring-1 ring-inset ring-emerald-400/30 dark:text-emerald-200">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                    <span>
+                      Auto-detection active — no manual port or token setup required.
+                    </span>
                   </div>
                 </div>
 
@@ -579,7 +574,7 @@ export function SettingsModal({
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">
-                        Video Downloader (`yt-dlp`) Status
+                        Video Downloader (yt-dlp) Status
                       </div>
                       <div className="mt-1.5 flex items-center gap-2 text-[12px]">
                         <span
@@ -605,7 +600,109 @@ export function SettingsModal({
                 </div>
 
                 <p className="px-1 text-[11.5px] leading-relaxed text-[var(--text-muted)]">
-                  Load the <code className="rounded bg-black/10 px-1 py-0.5 font-mono text-[11px] dark:bg-white/10">browser-extension</code> folder as an unpacked extension in Chrome or Edge, then paste the shared token above into its popup.
+                  Load the <code className="rounded bg-black/10 px-1 py-0.5 font-mono text-[11px] dark:bg-white/10">browser-extension</code> folder as an unpacked extension in Chrome or Edge. It connects automatically, intercepts downloads into the Add New dialog, and adds one-click download buttons on YouTube and Instagram.
+                </p>
+              </div>
+            )}
+
+            {tab === "updates" && (
+              <div className="flex flex-col gap-4">
+                <div className="rounded-2xl bg-black/[0.035] p-4 ring-1 ring-inset ring-[var(--glass-border)] dark:bg-white/[0.035]">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+                        Instant Download Manager Free
+                      </div>
+                      <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                        Installed version:{" "}
+                        <span className="font-mono font-semibold text-[var(--text-primary)]">
+                          v{appInfo?.version ?? "0.8.1"}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCheckForUpdates}
+                        disabled={checkingUpdate}
+                        className="glass-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[12px] font-semibold disabled:opacity-60"
+                      >
+                        {checkingUpdate ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        )}
+                        <span>{checkingUpdate ? "Checking…" : "Check on GitHub"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenReleasePage()}
+                        className="glass-pill inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-medium text-[var(--text-primary)]"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5 text-sky-500 dark:text-sky-300" />
+                        <span>Open Download Page</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {updateError && (
+                  <div className="rounded-2xl border border-amber-400/40 bg-amber-500/15 px-4 py-3 text-[12px] text-amber-800 dark:text-amber-200">
+                    {updateError}
+                  </div>
+                )}
+
+                {updateInfo && !updateInfo.update_available && !updateError && (
+                  <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-3 text-[12.5px] font-medium text-emerald-700 dark:text-emerald-200 animate-fade-in">
+                    <CheckCircle2 className="h-4.5 w-4.5 shrink-0" />
+                    <span>You're up to date (v{updateInfo.current_version})</span>
+                  </div>
+                )}
+
+                {updateInfo && updateInfo.update_available && !updateDismissed && (
+                  <div className="rounded-2xl border border-purple-400/45 bg-purple-500/10 p-4 animate-fade-in">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-full bg-purple-500/25 px-2.5 py-0.5 text-[11px] font-semibold text-purple-700 dark:text-purple-200">
+                          New Release
+                        </span>
+                        <span className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                          {updateInfo.release_name || updateInfo.latest_tag}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                        v{updateInfo.current_version} → {updateInfo.latest_tag}
+                      </span>
+                    </div>
+
+                    {updateInfo.release_notes && (
+                      <pre className="glass-scroll mt-3 max-h-36 overflow-y-auto whitespace-pre-wrap rounded-xl bg-black/[0.05] p-3 font-sans text-[11.5px] leading-relaxed text-[var(--text-secondary)] dark:bg-white/[0.05]">
+                        {updateInfo.release_notes}
+                      </pre>
+                    )}
+
+                    <div className="mt-3 flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setUpdateDismissed(true)}
+                        className="glass-pill rounded-xl px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)]"
+                      >
+                        Dismiss
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenReleasePage(updateInfo.release_url)}
+                        className="glass-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[12px] font-semibold"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>Open Download Page</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <p className="px-1 text-[11.5px] leading-relaxed text-[var(--text-muted)]">
+                  Checks the latest published release on GitHub and opens the download page in your default browser so you can grab the newest installer or portable build anytime.
                 </p>
               </div>
             )}

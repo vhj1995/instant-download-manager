@@ -1,18 +1,23 @@
-use crate::bridge;
+use crate::bridge::{self, BridgeState};
 use crate::db::Database;
 use crate::engine::DownloadManager;
 use crate::models::{
     AppInfo, BridgeConfig, CreateDownloadInput, CreateTorrentInput, DownloadItem, DownloadQueue,
-    StartVideoDownloadInput, StartupStatus, TorrentInspectResult, TorrentPeerStats,
-    VideoMetadata, VideoToolsStatus,
+    GithubUpdateInfo, ProbeDownloadInfo, StartVideoDownloadInput, StartupStatus,
+    TorrentInspectResult, TorrentPeerStats, VideoMetadata, VideoToolsStatus,
 };
 use crate::startup;
 use crate::torrent::TorrentManager;
 use crate::video::VideoManager;
+use reqwest::header::{ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
+use reqwest::StatusCode;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+const GITHUB_REPO: &str = "vhj1995/instant-download-manager";
 
 static VIBRANCY_SAFE: OnceLock<bool> = OnceLock::new();
 static LAST_VIBRANCY: OnceLock<Mutex<HashMap<String, (String, bool)>>> = OnceLock::new();
@@ -153,6 +158,7 @@ pub fn get_app_info(
     app: AppHandle,
     db: State<'_, Arc<Database>>,
     video: State<'_, Arc<VideoManager>>,
+    bridge_state: State<'_, Arc<BridgeState>>,
 ) -> Result<AppInfo, String> {
     let default_downloads_dir = app
         .path()
@@ -160,7 +166,8 @@ pub fn get_app_info(
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|_| "C:\\Downloads".to_string());
 
-    let bridge_cfg = bridge::ensure_bridge_config(db.inner());
+    let _ = bridge::ensure_bridge_config(db.inner());
+    let active_port = bridge_state.active_port();
 
     Ok(AppInfo {
         name: "Instant Download Manager Free".to_string(),
@@ -168,10 +175,10 @@ pub fn get_app_info(
         db_path: db.path.to_string_lossy().to_string(),
         portable_mode: db.portable,
         default_downloads_dir,
-        phase: 3,
+        phase: 9,
         vibrancy_supported: is_vibrancy_supported(),
         ytdlp_path: video.resolve_ytdlp_path(),
-        bridge_port: bridge_cfg.port,
+        bridge_port: active_port,
     })
 }
 
@@ -302,20 +309,43 @@ pub async fn delete_download(
     delete_part_file: Option<bool>,
 ) -> Result<(), String> {
     let existing = db.get_download(&id).map_err(|e| e.to_string())?;
-    let remove_files = delete_part_file.unwrap_or(true);
+    let remove_files = delete_part_file.unwrap_or(false);
 
-    if video.is_active(&id).await {
+    let was_video = video.is_active(&id).await;
+    let was_torrent = torrent.is_active(&id).await;
+    let was_http = manager.is_active(&id).await;
+
+    // Safely pause/cancel active downloads before touching disk so file locks are released
+    if was_video {
         video.pause(&id).await;
-    } else if torrent.is_active(&id).await {
-        torrent.remove(&id, false).await;
+    } else if was_torrent {
+        torrent.remove(&id, remove_files).await;
     } else {
         manager.pause_download(&id).await?;
     }
 
+    if was_video || was_torrent || was_http {
+        tokio::time::sleep(Duration::from_millis(120)).await;
+    }
+
     if remove_files {
         if let Some(item) = existing {
-            let part = PathBuf::from(&item.save_path).join(format!("{}.idm.part", item.filename));
-            let _ = tokio::fs::remove_file(part).await;
+            let dir = PathBuf::from(&item.save_path);
+            let candidates = [
+                dir.join(&item.filename),
+                dir.join(format!("{}.idm.part", item.filename)),
+                dir.join(format!("{}.part", item.filename)),
+                dir.join(format!("{}.ytdl", item.filename)),
+            ];
+            for path in candidates {
+                if let Err(e) = tokio::fs::remove_file(&path).await {
+                    if e.kind() != std::io::ErrorKind::NotFound {
+                        // Retry briefly once in case Windows handle release is slightly delayed
+                        tokio::time::sleep(Duration::from_millis(150)).await;
+                        let _ = tokio::fs::remove_file(&path).await;
+                    }
+                }
+            }
         }
     }
     db.delete_download(&id).map_err(|e| e.to_string())
@@ -378,8 +408,337 @@ pub async fn set_torrent_seeding(
 // --- Phase 3: Browser Bridge commands ---
 
 #[tauri::command]
-pub fn get_bridge_config(db: State<'_, Arc<Database>>) -> Result<BridgeConfig, String> {
-    Ok(bridge::ensure_bridge_config(db.inner()))
+pub fn get_bridge_config(
+    db: State<'_, Arc<Database>>,
+    bridge_state: State<'_, Arc<BridgeState>>,
+) -> Result<BridgeConfig, String> {
+    let mut cfg = bridge::ensure_bridge_config(db.inner());
+    let active_port = bridge_state.active_port();
+    cfg.port = active_port;
+    cfg.bind_address = format!("127.0.0.1:{active_port}");
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn queue_fallback_url(
+    bridge_state: State<'_, Arc<BridgeState>>,
+    url: String,
+) -> Result<(), String> {
+    let trimmed = url.trim().to_string();
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return Err("Only HTTP/HTTPS URLs can be returned to the browser.".to_string());
+    }
+    bridge_state.queue_fallback_url(trimmed);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn probe_download_info(
+    url: String,
+    custom_headers: Option<HashMap<String, String>>,
+) -> Result<ProbeDownloadInfo, String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return Err("Only HTTP/HTTPS URLs can be probed.".to_string());
+    }
+
+    let client = reqwest::Client::builder()
+        .user_agent(format!(
+            "InstantDownloadManagerFree/{} (Windows NT 10.0; Win64; x64)",
+            env!("CARGO_PKG_VERSION")
+        ))
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("Failed to initialize probe client: {e}"))?;
+
+    let extra = custom_headers.unwrap_or_default();
+
+    // 1. Try HEAD first
+    let mut head_req = client.head(trimmed);
+    for (k, v) in &extra {
+        if !k.eq_ignore_ascii_case("host") {
+            head_req = head_req.header(k.as_str(), v.as_str());
+        }
+    }
+
+    let mut best_filename: Option<String> = None;
+    let mut best_size: u64 = 0;
+    let mut supports_ranges = false;
+    let mut mime_type: Option<String> = None;
+    let mut final_url = trimmed.to_string();
+
+    if let Ok(resp) = head_req.send().await {
+        if resp.status().is_success() {
+            final_url = resp.url().to_string();
+            let headers = resp.headers();
+            best_filename = extract_content_disposition_filename(headers);
+            best_size = headers
+                .get(CONTENT_LENGTH)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
+            supports_ranges = headers
+                .get(ACCEPT_RANGES)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.eq_ignore_ascii_case("bytes"))
+                .unwrap_or(false);
+            mime_type = headers
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.split(';').next().unwrap_or(s).trim().to_string());
+        }
+    }
+
+    // 2. Fallback to ranged GET if HEAD failed, was blocked, or omitted Content-Length
+    if best_size == 0 || best_filename.is_none() {
+        let mut get_req = client.get(trimmed).header(RANGE, "bytes=0-0");
+        for (k, v) in &extra {
+            if !k.eq_ignore_ascii_case("host") {
+                get_req = get_req.header(k.as_str(), v.as_str());
+            }
+        }
+        if let Ok(resp) = get_req.send().await {
+            let status = resp.status();
+            if status.is_success() || status == StatusCode::PARTIAL_CONTENT {
+                final_url = resp.url().to_string();
+                let headers = resp.headers();
+                if best_filename.is_none() {
+                    best_filename = extract_content_disposition_filename(headers);
+                }
+                if mime_type.is_none() {
+                    mime_type = headers
+                        .get(CONTENT_TYPE)
+                        .and_then(|v| v.to_str().ok())
+                        .map(|s| s.split(';').next().unwrap_or(s).trim().to_string());
+                }
+                if status == StatusCode::PARTIAL_CONTENT {
+                    supports_ranges = true;
+                    if let Some(total) = headers
+                        .get(CONTENT_RANGE)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(parse_content_range_total_cmd)
+                    {
+                        best_size = total;
+                    }
+                } else if best_size == 0 {
+                    best_size = headers
+                        .get(CONTENT_LENGTH)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .unwrap_or(0);
+                }
+            }
+        }
+    }
+
+    let filename = best_filename
+        .filter(|n| !n.trim().is_empty())
+        .or_else(|| infer_filename_from_url_cmd(&final_url))
+        .unwrap_or_else(|| "download.bin".to_string());
+
+    Ok(ProbeDownloadInfo {
+        filename,
+        total_size: best_size,
+        supports_ranges,
+        mime_type,
+        final_url,
+    })
+}
+
+#[tauri::command]
+pub async fn check_github_update() -> Result<GithubUpdateInfo, String> {
+    let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let api_url = format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest");
+    let fallback_release_url = format!("https://github.com/{GITHUB_REPO}/releases/latest");
+
+    let client = reqwest::Client::builder()
+        .user_agent(format!(
+            "InstantDownloadManagerFree/{current_version} (+https://github.com/{GITHUB_REPO})"
+        ))
+        .timeout(Duration::from_secs(12))
+        .build()
+        .map_err(|e| format!("Could not initialize update client: {e}"))?;
+
+    let resp = client
+        .get(&api_url)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| {
+            if e.is_timeout() {
+                "Connection timed out while checking GitHub Releases. Please try again."
+                    .to_string()
+            } else {
+                "Could not reach GitHub. Check your internet connection and try again.".to_string()
+            }
+        })?;
+
+    let status = resp.status();
+    if status == StatusCode::FORBIDDEN || status == StatusCode::TOO_MANY_REQUESTS {
+        return Err(
+            "GitHub API rate limit reached. You can still open the release page directly in your browser."
+                .to_string(),
+        );
+    }
+    if status == StatusCode::NOT_FOUND {
+        return Ok(GithubUpdateInfo {
+            current_version: current_version.clone(),
+            latest_version: current_version.clone(),
+            latest_tag: format!("v{current_version}"),
+            update_available: false,
+            release_url: fallback_release_url,
+            release_name: None,
+            release_notes: None,
+            published_at: None,
+        });
+    }
+    if !status.is_success() {
+        return Err(format!(
+            "GitHub returned HTTP {} while checking for updates.",
+            status.as_u16()
+        ));
+    }
+
+    let text = resp
+        .text()
+        .await
+        .map_err(|e| format!("Failed to read GitHub release response: {e}"))?;
+    let body: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| format!("Failed to parse GitHub release response: {e}"))?;
+
+    let latest_tag = body
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or(&current_version)
+        .trim()
+        .to_string();
+    let latest_version = latest_tag.trim_start_matches(['v', 'V']).to_string();
+    let release_url = body
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .filter(|s| s.starts_with("https://"))
+        .map(String::from)
+        .unwrap_or(fallback_release_url);
+    let release_name = body
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(String::from);
+    let release_notes = body
+        .get("body")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let published_at = body
+        .get("published_at")
+        .and_then(|v| v.as_str())
+        .map(String::from);
+
+    let update_available = compare_semver(&latest_version, &current_version) == std::cmp::Ordering::Greater;
+
+    Ok(GithubUpdateInfo {
+        current_version,
+        latest_version,
+        latest_tag,
+        update_available,
+        release_url,
+        release_name,
+        release_notes,
+        published_at,
+    })
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    startup::open_url_native(&url)
+}
+
+fn extract_content_disposition_filename(headers: &reqwest::header::HeaderMap) -> Option<String> {
+    let val = headers.get(CONTENT_DISPOSITION)?.to_str().ok()?;
+    for part in val.split(';') {
+        let trimmed = part.trim();
+        let lower = trimmed.to_lowercase();
+        if lower.starts_with("filename*=") {
+            let rest = &trimmed[10..];
+            if let Some(encoded) = rest.split("''").nth(1) {
+                let decoded = url::form_urlencoded::parse(format!("x={}", encoded.trim_matches('"')).as_bytes())
+                    .next()
+                    .map(|(_, v)| v.into_owned())
+                    .unwrap_or_else(|| encoded.trim_matches('"').replace("%20", " "));
+                if !decoded.trim().is_empty() {
+                    return Some(sanitize_filename_cmd(&decoded));
+                }
+            }
+        }
+    }
+    for part in val.split(';') {
+        let trimmed = part.trim();
+        let lower = trimmed.to_lowercase();
+        if lower.starts_with("filename=") {
+            let name = trimmed[9..].trim_matches('"').trim();
+            if !name.is_empty() {
+                return Some(sanitize_filename_cmd(name));
+            }
+        }
+    }
+    None
+}
+
+fn infer_filename_from_url_cmd(raw_url: &str) -> Option<String> {
+    let parsed = url::Url::parse(raw_url).ok()?;
+    let last = parsed
+        .path_segments()
+        .and_then(|mut s| s.rfind(|seg| !seg.is_empty()))?;
+    let decoded = url::form_urlencoded::parse(format!("x={last}").as_bytes())
+        .next()
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_else(|| last.replace("%20", " "));
+    let cleaned = sanitize_filename_cmd(&decoded);
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
+fn sanitize_filename_cmd(name: &str) -> String {
+    name.trim()
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect()
+}
+
+fn parse_content_range_total_cmd(header_val: &str) -> Option<u64> {
+    let slash = header_val.rfind('/')?;
+    let total = header_val[slash + 1..].trim();
+    if total == "*" {
+        return None;
+    }
+    total.parse::<u64>().ok()
+}
+
+fn parse_semver(ver: &str) -> (u64, u64, u64) {
+    let core = ver
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .split(['-', '+'])
+        .next()
+        .unwrap_or("0.0.0");
+    let mut parts = core.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
+fn compare_semver(a: &str, b: &str) -> std::cmp::Ordering {
+    parse_semver(a).cmp(&parse_semver(b))
 }
 
 #[tauri::command]

@@ -12,6 +12,10 @@ import type {
   DownloadItem,
   DownloadProgressEvent,
   DownloadQueue,
+  GithubUpdateInfo,
+  InstagramInterceptedEvent,
+  InterceptedDownloadEvent,
+  ProbeDownloadInfo,
   StartVideoDownloadInput,
   StartupStatus,
   ThemeChangedEvent,
@@ -19,6 +23,7 @@ import type {
   TorrentPeerStats,
   TorrentWizardEvent,
   VibrancyMode,
+  VideoInterceptedEvent,
   VideoMetadata,
   VideoToolsStatus,
   YtDlpDownloadProgress,
@@ -63,7 +68,7 @@ const DEFAULT_SETTINGS: AppSettingsMap = {
   auto_start_downloads: "true",
   show_segment_details: "true",
   bridge_enabled: "true",
-  bridge_port: "45721",
+  bridge_port: "17835",
   bridge_token: "idmf_preview_token",
   disable_seeding_after_complete: "true",
   ytdlp_path: "",
@@ -100,14 +105,14 @@ export const api = {
     if (isTauri()) return invoke<AppInfo>("get_app_info");
     return {
       name: "Instant Download Manager Free",
-      version: "0.7.2",
+      version: "0.8.1",
       db_path: "%APPDATA%\\com.instantdownloadmanager.free\\instant_dm.db",
       portable_mode: false,
       default_downloads_dir: "C:\\Downloads",
-      phase: 3,
+      phase: 9,
       vibrancy_supported: false,
       ytdlp_path: null,
-      bridge_port: 45721,
+      bridge_port: 17835,
     };
   },
 
@@ -329,10 +334,46 @@ export const api = {
     const s = await api.getSettings();
     return {
       enabled: s.bridge_enabled !== "false",
-      port: Number(s.bridge_port || 45721),
+      port: Number(s.bridge_port || 17835),
       token: s.bridge_token || "idmf_preview_token",
-      bind_address: `127.0.0.1:${s.bridge_port || 45721}`,
+      bind_address: `127.0.0.1:${s.bridge_port || 17835}`,
     };
+  },
+
+  async queueFallbackUrl(url: string): Promise<void> {
+    if (isTauri()) return invoke<void>("queue_fallback_url", { url });
+  },
+
+  async probeDownloadInfo(
+    url: string,
+    customHeaders?: Record<string, string> | null
+  ): Promise<ProbeDownloadInfo> {
+    if (isTauri()) {
+      return invoke<ProbeDownloadInfo>("probe_download_info", {
+        url,
+        customHeaders: customHeaders ?? null,
+      });
+    }
+    throw new Error("URL probing runs inside the desktop app.");
+  },
+
+  async checkGithubUpdate(): Promise<GithubUpdateInfo> {
+    if (isTauri()) return invoke<GithubUpdateInfo>("check_github_update");
+    return {
+      current_version: "0.8.1",
+      latest_version: "0.8.1",
+      latest_tag: "v0.8.1",
+      update_available: false,
+      release_url: "https://github.com/vhj1995/instant-download-manager/releases/latest",
+      release_name: null,
+      release_notes: null,
+      published_at: null,
+    };
+  },
+
+  async openExternalUrl(url: string): Promise<void> {
+    if (isTauri()) return invoke<void>("open_external_url", { url });
+    window.open(url, "_blank", "noopener,noreferrer");
   },
 
   async regenerateBridgeToken(): Promise<BridgeConfig> {
@@ -555,6 +596,33 @@ export const api = {
   ): Promise<UnlistenFn> {
     if (!isTauri()) return () => {};
     return listen<ClipboardUrlEvent>("clipboard-url-detected", (e) => {
+      handler(e.payload);
+    });
+  },
+
+  async onDownloadIntercepted(
+    handler: (event: InterceptedDownloadEvent) => void
+  ): Promise<UnlistenFn> {
+    if (!isTauri()) return () => {};
+    return listen<InterceptedDownloadEvent>("download-intercepted", (e) => {
+      handler(e.payload);
+    });
+  },
+
+  async onVideoIntercepted(
+    handler: (event: VideoInterceptedEvent) => void
+  ): Promise<UnlistenFn> {
+    if (!isTauri()) return () => {};
+    return listen<VideoInterceptedEvent>("video-intercepted", (e) => {
+      handler(e.payload);
+    });
+  },
+
+  async onInstagramIntercepted(
+    handler: (event: InstagramInterceptedEvent) => void
+  ): Promise<UnlistenFn> {
+    if (!isTauri()) return () => {};
+    return listen<InstagramInterceptedEvent>("instagram-intercepted", (e) => {
       handler(e.payload);
     });
   },

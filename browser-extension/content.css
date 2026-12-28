@@ -1,0 +1,125 @@
+.idm-dl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 14px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: linear-gradient(135deg, #9333ea 0%, #6366f1 100%);
+  color: #ffffff !important;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 6px 18px -4px rgba(147, 51, 234, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 120ms ease, filter 140ms ease, background 160ms ease, box-shadow 160ms ease;
+  z-index: 2147483000;
+}
+
+.idm-dl-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px -6px rgba(147, 51, 234, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.idm-dl-btn:active {
+  transform: scale(0.97);
+}
+
+.idm-dl-btn.is-sent {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  box-shadow: 0 6px 18px -4px rgba(16, 185, 129, 0.5);
+}
+
+.idm-dl-btn.is-offline {
+  background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
+  box-shadow: 0 6px 18px -4px rgba(217, 119, 6, 0.5);
+}
+
+.idm-dl-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+/* YouTube watch page action bar button */
+.idm-dl-yt-watch {
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
+/* YouTube Shorts floating pill */
+.idm-dl-yt-short {
+  position: fixed;
+  right: 24px;
+  bottom: 28px;
+}
+
+/* Player hover corner fallback */
+.idm-dl-floating-corner {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+
+/* Instagram /reels/ overlay pill inside container */
+.idm-dl-ig-overlay {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  height: 34px;
+  padding: 0 13px;
+  font-size: 12.5px;
+}
+
+/* Instagram single /reel/ or /p/ floating pill */
+.idm-dl-ig-fixed {
+  position: fixed;
+  right: 24px;
+  bottom: 28px;
+  height: 38px;
+  padding: 0 16px;
+}
+
+/* Toast notification */
+.idm-free-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translate(-50%, 16px);
+  opacity: 0;
+  pointer-events: none;
+  padding: 9px 16px;
+  border-radius: 999px;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: opacity 180ms ease, transform 180ms ease;
+  z-index: 2147483647;
+}
+
+.idm-free-toast.is-ok {
+  background: rgba(15, 23, 42, 0.88);
+  border-color: rgba(52, 211, 153, 0.5);
+}
+
+.idm-free-toast.is-offline {
+  background: rgba(120, 53, 15, 0.92);
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+.idm-free-toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}

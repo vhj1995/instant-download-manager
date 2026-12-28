@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DownloadCloud, Plus } from "lucide-react";
 import { AddUrlModal } from "./components/AddUrlModal";
 import { ClipboardToast } from "./components/ClipboardToast";
+import { DeleteConfirmModal } from "./components/DeleteConfirmModal";
 import { DownloadCard } from "./components/DownloadCard";
 import { InstagramReelsView } from "./components/InstagramReelsView";
 import { QueuesView } from "./components/QueuesView";
@@ -24,6 +25,7 @@ import {
   type DownloadCategory,
   type DownloadItem,
   type DownloadQueue,
+  type InterceptedDownloadEvent,
   type SidebarSection,
   type StartVideoDownloadInput,
 } from "./types";
@@ -87,12 +89,16 @@ export function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [modalPrefill, setModalPrefill] = useState<ClipboardUrlEvent | null>(null);
+  const [modalIntercepted, setModalIntercepted] = useState<InterceptedDownloadEvent | null>(null);
+  const [modalAutoFetchVideo, setModalAutoFetchVideo] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<DownloadItem | null>(null);
   const [clipboardEvent, setClipboardEvent] = useState<ClipboardUrlEvent | null>(null);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [torrentWizardOpen, setTorrentWizardOpen] = useState(false);
   const [torrentWizardSource, setTorrentWizardSource] = useState("");
   const [instagramPrefillUrl, setInstagramPrefillUrl] = useState<string | null>(null);
+  const [instagramAutoFetch, setInstagramAutoFetch] = useState(false);
   const [actionToast, setActionToast] = useState<string | null>(null);
 
   const openTorrentWizard = useCallback((source = "") => {
@@ -164,6 +170,9 @@ export function App() {
     let unlistenClipboard: (() => void) | null = null;
     let unlistenCreated: (() => void) | null = null;
     let unlistenTorrentWizard: (() => void) | null = null;
+    let unlistenIntercepted: (() => void) | null = null;
+    let unlistenVideoIntercepted: (() => void) | null = null;
+    let unlistenInstagramIntercepted: (() => void) | null = null;
 
     api.onDownloadProgress((evt) => {
       setDownloads((prev) => {
@@ -238,11 +247,50 @@ export function App() {
       unlistenTorrentWizard = fn;
     });
 
+    api.onDownloadIntercepted((evt) => {
+      if (!evt.url) return;
+      setClipboardEvent(null);
+      setModalPrefill(null);
+      setModalAutoFetchVideo(false);
+      setModalIntercepted(evt);
+      setAddModalOpen(true);
+    }).then((fn) => {
+      unlistenIntercepted = fn;
+    });
+
+    api.onVideoIntercepted((evt) => {
+      if (!evt.url) return;
+      setClipboardEvent(null);
+      setModalIntercepted(null);
+      setModalPrefill({
+        url: evt.url,
+        filename: evt.filename || "video-download.mp4",
+        category: "videos",
+      });
+      setModalAutoFetchVideo(true);
+      setAddModalOpen(true);
+    }).then((fn) => {
+      unlistenVideoIntercepted = fn;
+    });
+
+    api.onInstagramIntercepted((evt) => {
+      if (!evt.url) return;
+      setClipboardEvent(null);
+      setInstagramAutoFetch(true);
+      setInstagramPrefillUrl(evt.url);
+      setActiveSection("instagram");
+    }).then((fn) => {
+      unlistenInstagramIntercepted = fn;
+    });
+
     return () => {
       unlistenProgress?.();
       unlistenClipboard?.();
       unlistenCreated?.();
       unlistenTorrentWizard?.();
+      unlistenIntercepted?.();
+      unlistenVideoIntercepted?.();
+      unlistenInstagramIntercepted?.();
     };
   }, []);
 
@@ -335,10 +383,36 @@ export function App() {
     setDownloads(next);
   }, []);
 
-  const handleDelete = useCallback(async (id: string) => {
-    await api.deleteDownload(id, true);
-    setDownloads((prev) => prev.filter((d) => d.id !== id));
-  }, []);
+  const handleDelete = useCallback(
+    (id: string) => {
+      const target = downloads.find((d) => d.id === id) ?? null;
+      if (target) {
+        setDeleteTarget(target);
+      }
+    },
+    [downloads]
+  );
+
+  const handleConfirmDelete = useCallback(
+    async (id: string, deleteFilesFromDisk: boolean) => {
+      await api.deleteDownload(id, deleteFilesFromDisk);
+      setDownloads((prev) => prev.filter((d) => d.id !== id));
+      setDeleteTarget(null);
+    },
+    []
+  );
+
+  const handleCancelIntercepted = useCallback(
+    async (url: string) => {
+      try {
+        await api.queueFallbackUrl(url);
+        showToast("Download returned to browser");
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [showToast]
+  );
 
   const handleOpenFile = useCallback(
     async (item: DownloadItem) => {
@@ -601,7 +675,11 @@ export function App() {
                 ytdlpAvailable={ytdlpAvailable}
                 cookiesPath={settings.instagram_cookies_path ?? ""}
                 prefillUrl={instagramPrefillUrl}
-                onConsumePrefill={() => setInstagramPrefillUrl(null)}
+                autoFetchPrefill={instagramAutoFetch}
+                onConsumePrefill={() => {
+                  setInstagramPrefillUrl(null);
+                  setInstagramAutoFetch(false);
+                }}
                 onSaveCookiesPath={async (path) => {
                   await handleSaveSettings({ instagram_cookies_path: path });
                 }}
@@ -716,12 +794,21 @@ export function App() {
         onDismiss={() => setClipboardEvent(null)}
       />
 
+      {/* Delete Confirmation Modal (2-option: entry only vs entry + disk) */}
+      <DeleteConfirmModal
+        item={deleteTarget}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+      />
+
       {/* Liquid Glass Modals */}
       <AddUrlModal
         isOpen={addModalOpen}
         onClose={() => {
           setAddModalOpen(false);
           setModalPrefill(null);
+          setModalIntercepted(null);
+          setModalAutoFetchVideo(false);
         }}
         defaultSavePath={defaultSavePath}
         defaultConnections={defaultConnections}
@@ -732,6 +819,9 @@ export function App() {
         onOpenTorrentWizard={openTorrentWizard}
         queues={queues}
         prefill={modalPrefill}
+        intercepted={modalIntercepted}
+        autoFetchVideo={modalAutoFetchVideo}
+        onCancelIntercepted={handleCancelIntercepted}
         onSubmitHttp={handleCreateDownload}
         onSubmitVideo={handleStartVideo}
         onSubmitTorrent={handleStartTorrent}

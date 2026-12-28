@@ -102,6 +102,7 @@ pub fn run() {
             }
 
             // Background queue scheduler, clipboard monitor & local 127.0.0.1 browser bridge
+            let bridge_state = Arc::new(bridge::BridgeState::new());
             scheduler::spawn_queue_scheduler(Arc::clone(&database), Arc::clone(&manager));
             clipboard::spawn_clipboard_monitor(app.handle().clone(), Arc::clone(&database));
             bridge::spawn_bridge_server(
@@ -109,8 +110,10 @@ pub fn run() {
                 Arc::clone(&database),
                 Arc::clone(&manager),
                 Arc::clone(&torrent_manager),
+                Arc::clone(&bridge_state),
             );
 
+            app.manage(bridge_state);
             app.manage(database);
             app.manage(manager);
             app.manage(video_manager);
@@ -157,6 +160,10 @@ pub fn run() {
             commands::set_torrent_seeding,
             commands::get_bridge_config,
             commands::regenerate_bridge_token,
+            commands::queue_fallback_url,
+            commands::probe_download_info,
+            commands::check_github_update,
+            commands::open_external_url,
             commands::list_queues,
             commands::upsert_queue,
             commands::delete_queue,

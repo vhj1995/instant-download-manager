@@ -1,12 +1,9 @@
 const toggleEnabled = document.getElementById("toggle-enabled");
-const inputPort = document.getElementById("input-port");
-const inputToken = document.getElementById("input-token");
-const btnSave = document.getElementById("btn-save");
-const btnTest = document.getElementById("btn-test");
 const inputManualUrl = document.getElementById("input-manual-url");
 const btnSend = document.getElementById("btn-send");
 const statusBadge = document.getElementById("status-badge");
 const statusText = document.getElementById("status-text");
+const connectionDetail = document.getElementById("connection-detail");
 const feedback = document.getElementById("feedback");
 
 function showMessage(msg, isError = false) {
@@ -19,28 +16,37 @@ function showMessage(msg, isError = false) {
   }
 }
 
-async function refreshHealth() {
+function renderStatus(res) {
+  const online = Boolean(res && res.online);
+  statusBadge.classList.toggle("online", online);
+  statusBadge.classList.toggle("offline", !online);
+  statusText.textContent = online ? "Connected" : "App Offline";
+
+  if (online) {
+    const parts = ["Auto-connected"];
+    if (res.version) parts.push(`v${res.version}`);
+    if (res.port) parts.push(`port ${res.port}`);
+    connectionDetail.textContent = parts.join(" · ");
+  } else {
+    connectionDetail.textContent =
+      "Start Instant Download Manager Free — downloads will use the browser until connected.";
+  }
+}
+
+function refreshHealth() {
   chrome.runtime.sendMessage({ type: "CHECK_HEALTH" }, (res) => {
     void chrome.runtime.lastError;
-    const online = Boolean(res && res.online);
-    statusBadge.classList.toggle("online", online);
-    statusBadge.classList.toggle("offline", !online);
-    statusText.textContent = online ? "Connected" : "App Offline";
-    if (online && res && res.hasToken === false && !feedback.textContent) {
-      showMessage("Paste the shared token from Settings to enable interception", true);
-    }
+    renderStatus(res);
   });
 }
 
 let healthTimer = null;
 
 async function init() {
-  const stored = await chrome.storage.local.get(["enabled", "port", "token"]);
+  const stored = await chrome.storage.local.get(["enabled"]);
   toggleEnabled.checked = stored.enabled !== false;
-  inputPort.value = stored.port || 45721;
-  inputToken.value = stored.token || "";
   refreshHealth();
-  healthTimer = setInterval(refreshHealth, 5000);
+  healthTimer = setInterval(refreshHealth, 3000);
 }
 
 window.addEventListener("unload", () => {
@@ -56,52 +62,21 @@ toggleEnabled.addEventListener("change", async () => {
   showMessage(toggleEnabled.checked ? "Interception enabled" : "Interception paused");
 });
 
-btnSave.addEventListener("click", async () => {
-  const port = Math.max(1024, Math.min(65535, Number(inputPort.value) || 45721));
-  const token = inputToken.value.trim();
-  await chrome.storage.local.set({ port, token });
-  inputPort.value = port;
-  showMessage("Connection settings saved");
-  refreshHealth();
-});
-
-btnTest.addEventListener("click", () => {
-  btnTest.disabled = true;
-  statusText.textContent = "Testing…";
-  chrome.runtime.sendMessage({ type: "TEST_CONNECTION" }, (res) => {
-    void chrome.runtime.lastError;
-    btnTest.disabled = false;
-    const online = Boolean(res && res.online);
-    statusBadge.classList.toggle("online", online);
-    statusBadge.classList.toggle("offline", !online);
-    statusText.textContent = online ? "Connected" : "App Offline";
-    if (online) {
-      const ver = res?.data?.version ? `v${res.data.version}` : "app";
-      const ms = typeof res?.latencyMs === "number" ? ` (${res.latencyMs}ms)` : "";
-      showMessage(
-        res.hasToken
-          ? `Connected to ${ver}${ms}`
-          : `Connected to ${ver}, but shared token is empty`,
-        !res.hasToken
-      );
-    } else {
-      showMessage("App Offline — start Instant Download Manager Free", true);
-    }
-  });
-});
-
 btnSend.addEventListener("click", () => {
   const url = inputManualUrl.value.trim();
   if (!url) {
     showMessage("Paste a URL first", true);
     return;
   }
-  chrome.runtime.sendMessage({ type: "SEND_URL", url }, (res) => {
+  btnSend.disabled = true;
+  chrome.runtime.sendMessage({ type: "SEND_URL", url, source: "popup" }, (res) => {
+    void chrome.runtime.lastError;
+    btnSend.disabled = false;
     if (res && res.ok) {
       inputManualUrl.value = "";
       showMessage("Sent to Instant Download Manager");
     } else {
-      showMessage(res?.error || "Could not reach app", true);
+      showMessage(res?.error || "App Offline", true);
     }
   });
 });

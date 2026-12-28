@@ -16,7 +16,7 @@
           <img src="icons/icon-48.png" alt="Logo" class="logo-img" />
           <div>
             <h1>Instant Download Manager</h1>
-            <p class="subtitle">Free · Browser Bridge</p>
+            <p class="subtitle">Free · Zero-Config Bridge</p>
           </div>
         </div>
         <span id="status-badge" class="status-pill offline">
@@ -25,10 +25,16 @@
         </span>
       </header>
 
+      <section class="glass-card status-detail">
+        <div id="connection-detail" class="detail-text">
+          Searching for desktop app automatically…
+        </div>
+      </section>
+
       <section class="glass-card toggle-row">
         <div>
           <div class="label">Intercept Downloads</div>
-          <div class="hint">Hand off browser downloads automatically</div>
+          <div class="hint">Open browser downloads directly in the desktop app</div>
         </div>
         <label class="switch">
           <input type="checkbox" id="toggle-enabled" />
@@ -38,25 +44,10 @@
 
       <section class="glass-card">
         <div class="field">
-          <label for="input-port">Local Port (127.0.0.1)</label>
-          <input type="number" id="input-port" min="1024" max="65535" value="45721" />
-        </div>
-        <div class="field">
-          <label for="input-token">Shared Token (from Settings → Browser)</label>
-          <input type="password" id="input-token" placeholder="idmf_..." />
-        </div>
-        <div class="btn-row">
-          <button id="btn-save" class="btn-primary">Save Connection</button>
-          <button id="btn-test" class="btn-secondary">Test Connection</button>
-        </div>
-      </section>
-
-      <section class="glass-card">
-        <div class="field">
           <label for="input-manual-url">Quick Send URL or Magnet</label>
           <div class="inline-row">
-            <input type="text" id="input-manual-url" placeholder="https://..." />
-            <button id="btn-send" class="btn-secondary">Send</button>
+            <input type="text" id="input-manual-url" placeholder="https://... or magnet:?xt=..." />
+            <button id="btn-send" class="btn-primary">Send</button>
           </div>
         </div>
       </section>

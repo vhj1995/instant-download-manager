@@ -56,6 +56,47 @@ export interface TorrentWizardEvent {
   name?: string;
 }
 
+export interface InterceptedDownloadEvent {
+  url: string;
+  filename?: string;
+  referrer?: string;
+  mimeType?: string;
+  fileSize?: number;
+  source?: string;
+  headers?: Record<string, string> | null;
+}
+
+export interface VideoInterceptedEvent {
+  url: string;
+  filename?: string;
+  referrer?: string;
+  source?: string;
+}
+
+export interface InstagramInterceptedEvent {
+  url: string;
+  referrer?: string;
+}
+
+export interface ProbeDownloadInfo {
+  filename: string;
+  total_size: number;
+  supports_ranges: boolean;
+  mime_type: string | null;
+  final_url: string;
+}
+
+export interface GithubUpdateInfo {
+  current_version: string;
+  latest_version: string;
+  latest_tag: string;
+  update_available: boolean;
+  release_url: string;
+  release_name: string | null;
+  release_notes: string | null;
+  published_at: string | null;
+}
+
 export interface ThemeChangedEvent {
   ui_theme: AppTheme;
   theme: "light" | "dark";
@@ -105,6 +146,7 @@ export interface CreateDownloadInput {
   speed_limit_bps?: number;
   total_size?: number;
   start_immediately: boolean;
+  custom_headers?: Record<string, string>;
 }
 
 export interface DownloadProgressEvent {
