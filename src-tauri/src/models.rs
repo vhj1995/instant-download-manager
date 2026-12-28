@@ -130,6 +130,10 @@ pub struct StartVideoDownloadInput {
     pub save_path: String,
     pub queue_id: Option<String>,
     pub is_audio_only: bool,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub cookies_path: Option<String>,
 }
 
 // --- Phase 3: Torrents (librqbit) ---

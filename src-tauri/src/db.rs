@@ -128,7 +128,7 @@ impl Database {
         let conn = self.conn.lock().unwrap();
         let now = Utc::now().to_rfc3339();
 
-        let default_settings: [(&str, &str); 15] = [
+        let default_settings: [(&str, &str); 16] = [
             ("theme", "dark"),
             ("ui_theme", "ios"),
             ("vibrancy_mode", "mica"),
@@ -142,6 +142,7 @@ impl Database {
             ("show_segment_details", "true"),
             ("disable_seeding_after_complete", "true"),
             ("ytdlp_path", ""),
+            ("instagram_cookies_path", ""),
             ("launch_on_startup", "false"),
             ("start_minimized_to_tray", "false"),
         ];

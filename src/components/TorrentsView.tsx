@@ -61,7 +61,7 @@ export function TorrentsView({
             Torrents
           </h1>
           <p className="text-[11.5px] text-[var(--text-muted)]">
-            BitTorrent & magnet downloads powered by librqbit · peers, trackers & file selection
+            BitTorrent & magnet downloads · peers, trackers & file selection
           </p>
         </div>
         <button

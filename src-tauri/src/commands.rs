@@ -327,8 +327,9 @@ pub async fn delete_download(
 pub async fn fetch_video_formats(
     video: State<'_, Arc<VideoManager>>,
     url: String,
+    cookies_path: Option<String>,
 ) -> Result<VideoMetadata, String> {
-    video.fetch_formats(&url).await
+    video.fetch_formats(&url, cookies_path.as_deref()).await
 }
 
 #[tauri::command]

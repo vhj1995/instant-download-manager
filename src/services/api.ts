@@ -67,6 +67,7 @@ const DEFAULT_SETTINGS: AppSettingsMap = {
   bridge_token: "idmf_preview_token",
   disable_seeding_after_complete: "true",
   ytdlp_path: "",
+  instagram_cookies_path: "",
   launch_on_startup: "false",
   start_minimized_to_tray: "false",
 };
@@ -99,7 +100,7 @@ export const api = {
     if (isTauri()) return invoke<AppInfo>("get_app_info");
     return {
       name: "Instant Download Manager Free",
-      version: "0.5.0",
+      version: "0.6.0",
       db_path: "%APPDATA%\\com.instantdownloadmanager.free\\instant_dm.db",
       portable_mode: false,
       default_downloads_dir: "C:\\Downloads",
@@ -241,11 +242,17 @@ export const api = {
   },
 
   // Phase 3: Video (yt-dlp)
-  async fetchVideoFormats(url: string): Promise<VideoMetadata> {
-    if (isTauri()) return invoke<VideoMetadata>("fetch_video_formats", { url });
-    throw new Error(
-      "yt-dlp format fetching runs inside the native Tauri desktop app."
-    );
+  async fetchVideoFormats(
+    url: string,
+    cookiesPath?: string
+  ): Promise<VideoMetadata> {
+    if (isTauri()) {
+      return invoke<VideoMetadata>("fetch_video_formats", {
+        url,
+        cookiesPath: cookiesPath || null,
+      });
+    }
+    throw new Error("Video format fetching runs inside the desktop app.");
   },
 
   async startVideoDownload(
@@ -265,14 +272,12 @@ export const api = {
     });
   },
 
-  // Phase 3: Torrents (librqbit)
+  // Phase 3: Torrents
   async inspectTorrent(source: string): Promise<TorrentInspectResult> {
     if (isTauri()) {
       return invoke<TorrentInspectResult>("inspect_torrent", { source });
     }
-    throw new Error(
-      "Torrent inspection runs inside the native Tauri desktop app."
-    );
+    throw new Error("Torrent inspection runs inside the desktop app.");
   },
 
   async startTorrentDownload(
@@ -431,6 +436,19 @@ export const api = {
     return null;
   },
 
+  async pickCookiesFile(): Promise<string | null> {
+    if (isTauri()) {
+      const selected = await openDialog({
+        directory: false,
+        multiple: false,
+        title: "Select cookies.txt File",
+        filters: [{ name: "Cookies File", extensions: ["txt"] }],
+      });
+      return typeof selected === "string" ? selected : null;
+    }
+    return null;
+  },
+
   // Phase 4: yt-dlp Setup Wizard
   async detectVideoTools(): Promise<VideoToolsStatus> {
     if (isTauri()) return invoke<VideoToolsStatus>("detect_video_tools");
@@ -446,12 +464,12 @@ export const api = {
 
   async downloadYtDlp(): Promise<VideoToolsStatus> {
     if (isTauri()) return invoke<VideoToolsStatus>("download_ytdlp");
-    throw new Error("Auto-download runs inside the native Tauri desktop app.");
+    throw new Error("Auto-download runs inside the desktop app.");
   },
 
   async verifyYtDlp(path: string): Promise<string> {
     if (isTauri()) return invoke<string>("verify_ytdlp", { path });
-    throw new Error("Verification runs inside the native Tauri desktop app.");
+    throw new Error("Verification runs inside the desktop app.");
   },
 
   async saveYtDlpPath(path: string): Promise<VideoToolsStatus> {

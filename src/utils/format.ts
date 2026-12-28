@@ -48,10 +48,18 @@ export function parseSegments(json: string): DownloadSegment[] {
   }
 }
 
+export function isInstagramReelUrl(url: string): boolean {
+  const lower = url.trim().toLowerCase();
+  return /instagram\.com\/(reel|reels|p)\//i.test(lower);
+}
+
 export function isVideoPlatformUrl(url: string): boolean {
   const lower = url.trim().toLowerCase();
-  return /youtube\.com\/(watch|shorts|live)|youtu\.be\/|vimeo\.com\/|dailymotion\.com\/|twitch\.tv\/|tiktok\.com\/|x\.com\/.+\/status|twitter\.com\/.+\/status|soundcloud\.com\//i.test(
-    lower
+  return (
+    isInstagramReelUrl(lower) ||
+    /youtube\.com\/(watch|shorts|live)|youtu\.be\/|vimeo\.com\/|dailymotion\.com\/|twitch\.tv\/|tiktok\.com\/|x\.com\/.+\/status|twitter\.com\/.+\/status|soundcloud\.com\//i.test(
+      lower
+    )
   );
 }
 

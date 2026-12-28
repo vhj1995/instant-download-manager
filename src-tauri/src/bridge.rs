@@ -302,6 +302,7 @@ async fn handle_connection(
 
         // Torrents and magnets always open the pre-download file-selection wizard first
         if category == "torrents" {
+            crate::tray::show_main_window(&app);
             let _ = app.emit(
                 "torrent-wizard-requested",
                 serde_json::json!({
@@ -353,11 +354,15 @@ async fn handle_connection(
             }
         };
 
-        // Notify the UI immediately so the intercepted download appears right away
+        // Notify the UI immediately and kick off downloading asynchronously so we return 200 OK in <5ms
         let _ = app.emit("download-created", &created);
 
         if start_now {
-            let _ = manager.start_download(created.id.clone()).await;
+            let mgr = Arc::clone(&manager);
+            let dl_id = created.id.clone();
+            tokio::spawn(async move {
+                let _ = mgr.start_download(dl_id).await;
+            });
         }
         let _ = torrent;
 

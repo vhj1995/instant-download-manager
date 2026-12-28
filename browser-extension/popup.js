@@ -2,6 +2,7 @@ const toggleEnabled = document.getElementById("toggle-enabled");
 const inputPort = document.getElementById("input-port");
 const inputToken = document.getElementById("input-token");
 const btnSave = document.getElementById("btn-save");
+const btnTest = document.getElementById("btn-test");
 const inputManualUrl = document.getElementById("input-manual-url");
 const btnSend = document.getElementById("btn-send");
 const statusBadge = document.getElementById("status-badge");
@@ -62,6 +63,31 @@ btnSave.addEventListener("click", async () => {
   inputPort.value = port;
   showMessage("Connection settings saved");
   refreshHealth();
+});
+
+btnTest.addEventListener("click", () => {
+  btnTest.disabled = true;
+  statusText.textContent = "Testing…";
+  chrome.runtime.sendMessage({ type: "TEST_CONNECTION" }, (res) => {
+    void chrome.runtime.lastError;
+    btnTest.disabled = false;
+    const online = Boolean(res && res.online);
+    statusBadge.classList.toggle("online", online);
+    statusBadge.classList.toggle("offline", !online);
+    statusText.textContent = online ? "Connected" : "App Offline";
+    if (online) {
+      const ver = res?.data?.version ? `v${res.data.version}` : "app";
+      const ms = typeof res?.latencyMs === "number" ? ` (${res.latencyMs}ms)` : "";
+      showMessage(
+        res.hasToken
+          ? `Connected to ${ver}${ms}`
+          : `Connected to ${ver}, but shared token is empty`,
+        !res.hasToken
+      );
+    } else {
+      showMessage("App Offline — start Instant Download Manager Free", true);
+    }
+  });
 });
 
 btnSend.addEventListener("click", () => {

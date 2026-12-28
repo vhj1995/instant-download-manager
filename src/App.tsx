@@ -3,6 +3,7 @@ import { DownloadCloud, Plus } from "lucide-react";
 import { AddUrlModal } from "./components/AddUrlModal";
 import { ClipboardToast } from "./components/ClipboardToast";
 import { DownloadCard } from "./components/DownloadCard";
+import { InstagramReelsView } from "./components/InstagramReelsView";
 import { QueuesView } from "./components/QueuesView";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
@@ -35,7 +36,7 @@ const SECTION_TITLES: Record<SidebarSection, { title: string; subtitle: string }
   },
   active: {
     title: "Active Transfers",
-    subtitle: "Live 250ms telemetry from the Rust download engine",
+    subtitle: "Live progress telemetry from the high-speed download engine",
   },
   completed: {
     title: "Completed",
@@ -43,11 +44,15 @@ const SECTION_TITLES: Record<SidebarSection, { title: string; subtitle: string }
   },
   videos: {
     title: "Videos",
-    subtitle: "Managed yt-dlp video & audio streams",
+    subtitle: "Video & audio stream downloads",
+  },
+  instagram: {
+    title: "Instagram Reels",
+    subtitle: "Download Instagram Reels, posts & MP3 audio tracks",
   },
   torrents: {
     title: "Torrents",
-    subtitle: "BitTorrent & magnet downloads powered by librqbit",
+    subtitle: "BitTorrent & magnet downloads with peer & tracker controls",
   },
   queues: {
     title: "Queues",
@@ -73,6 +78,7 @@ export function App() {
     minimize_to_tray: "true",
     disable_seeding_after_complete: "true",
     ytdlp_path: "",
+    instagram_cookies_path: "",
     launch_on_startup: "false",
     start_minimized_to_tray: "false",
   });
@@ -86,6 +92,7 @@ export function App() {
   const [wizardOpen, setWizardOpen] = useState(false);
   const [torrentWizardOpen, setTorrentWizardOpen] = useState(false);
   const [torrentWizardSource, setTorrentWizardSource] = useState("");
+  const [instagramPrefillUrl, setInstagramPrefillUrl] = useState<string | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
 
   const openTorrentWizard = useCallback((source = "") => {
@@ -182,7 +189,23 @@ export function App() {
     });
 
     api.onClipboardUrlDetected((evt) => {
-      setClipboardEvent(evt);
+      // Route Instagram Reels straight to the Instagram Reels tab, magnets/torrents to the
+      // Torrent Setup Wizard, and direct/video links straight to Add Download.
+      if (evt.category === "instagram") {
+        setClipboardEvent(null);
+        setInstagramPrefillUrl(evt.url);
+        setActiveSection("instagram");
+        return;
+      }
+      if (evt.category === "torrents" || isTorrentSource(evt.url)) {
+        setClipboardEvent(null);
+        setTorrentWizardSource(evt.url);
+        setTorrentWizardOpen(true);
+        return;
+      }
+      setClipboardEvent(null);
+      setModalPrefill(evt);
+      setAddModalOpen(true);
     }).then((fn) => {
       unlistenClipboard = fn;
     });
@@ -405,6 +428,11 @@ export function App() {
       active: downloads.filter((d) => d.status === "downloading").length,
       completed: downloads.filter((d) => d.status === "completed").length,
       videos: downloads.filter((d) => d.category === "videos").length,
+      instagram: downloads.filter(
+        (d) =>
+          d.category === "instagram" ||
+          d.url.toLowerCase().includes("instagram.com")
+      ).length,
       torrents: downloads.filter((d) => d.category === "torrents").length,
       queues: queues.length,
     }),
@@ -444,6 +472,13 @@ export function App() {
       if (activeSection === "active" && d.status !== "downloading") return false;
       if (activeSection === "completed" && d.status !== "completed") return false;
       if (activeSection === "videos" && d.category !== "videos") return false;
+      if (
+        activeSection === "instagram" &&
+        d.category !== "instagram" &&
+        !d.url.toLowerCase().includes("instagram.com")
+      ) {
+        return false;
+      }
       if (activeSection === "torrents" && d.category !== "torrents") return false;
       if (!q) return true;
       return (
@@ -542,6 +577,29 @@ export function App() {
                 queues={queues}
                 downloads={downloads}
                 onSaveQueue={handleSaveQueue}
+              />
+            ) : activeSection === "instagram" ? (
+              <InstagramReelsView
+                reels={filteredDownloads}
+                queueMap={queueMap}
+                defaultSavePath={defaultSavePath}
+                defaultQueueId={queues[0]?.id ?? "queue-main"}
+                showSegmentDetails={showSegmentDetails}
+                ytdlpAvailable={ytdlpAvailable}
+                cookiesPath={settings.instagram_cookies_path ?? ""}
+                prefillUrl={instagramPrefillUrl}
+                onConsumePrefill={() => setInstagramPrefillUrl(null)}
+                onSaveCookiesPath={async (path) => {
+                  await handleSaveSettings({ instagram_cookies_path: path });
+                }}
+                onOpenYtDlpWizard={() => setWizardOpen(true)}
+                onStartReel={handleStartVideo}
+                onTogglePause={handleTogglePause}
+                onDelete={handleDelete}
+                onUpdateSpeedLimit={handleUpdateSpeedLimit}
+                onOpenFile={handleOpenFile}
+                onOpenFolder={handleOpenFolder}
+                onOpenPopup={handleOpenPopup}
               />
             ) : activeSection === "torrents" ? (
               <TorrentsView

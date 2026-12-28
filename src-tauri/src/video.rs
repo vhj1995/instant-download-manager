@@ -333,9 +333,35 @@ impl VideoManager {
         Ok(self.detect_tools())
     }
 
-    pub async fn fetch_formats(&self, url: &str) -> Result<VideoMetadata, String> {
+    fn resolve_cookies_path(&self, url: &str, explicit: Option<&str>) -> Option<String> {
+        if let Some(p) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+            if PathBuf::from(p).exists() {
+                return Some(p.to_string());
+            }
+        }
+        if url.to_lowercase().contains("instagram.com") {
+            if let Ok(settings) = self.db.get_settings() {
+                if let Some(saved) = settings
+                    .get("instagram_cookies_path")
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                {
+                    if PathBuf::from(saved).exists() {
+                        return Some(saved.to_string());
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub async fn fetch_formats(
+        &self,
+        url: &str,
+        cookies_path: Option<&str>,
+    ) -> Result<VideoMetadata, String> {
         let bin = self.resolve_ytdlp_path().ok_or_else(|| {
-            "yt-dlp was not found. Place yt-dlp.exe next to this app (or add it to PATH) to download videos.".to_string()
+            "yt-dlp was not found. Use the Setup Wizard to download or locate yt-dlp.exe.".to_string()
         })?;
 
         let mut cmd = Command::new(&bin);
@@ -344,10 +370,15 @@ impl VideoManager {
             "--no-playlist",
             "--no-warnings",
             "--skip-download",
-            url.trim(),
-        ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        ]);
+
+        if let Some(cookies) = self.resolve_cookies_path(url, cookies_path) {
+            cmd.arg("--cookies").arg(cookies);
+        }
+
+        cmd.arg(url.trim())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
 
         #[cfg(target_os = "windows")]
         {
@@ -368,14 +399,33 @@ impl VideoManager {
         let json: Value = serde_json::from_slice(&output.stdout)
             .map_err(|e| format!("Failed to parse yt-dlp metadata: {e}"))?;
 
+        let is_instagram = url.to_lowercase().contains("instagram.com");
         let title = json
             .get("title")
             .and_then(|v| v.as_str())
-            .unwrap_or("Video Download")
-            .to_string();
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| json.get("description").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()))
+            .map(|s| {
+                let first_line = s.lines().next().unwrap_or(s).trim();
+                if first_line.chars().count() > 90 {
+                    format!("{}…", first_line.chars().take(89).collect::<String>())
+                } else {
+                    first_line.to_string()
+                }
+            })
+            .unwrap_or_else(|| {
+                if is_instagram {
+                    "Instagram Reel".to_string()
+                } else {
+                    "Video Download".to_string()
+                }
+            });
         let uploader = json
-            .get("uploader")
+            .get("uploader_id")
             .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| json.get("uploader").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()))
+            .or_else(|| json.get("channel").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()))
             .map(|s| s.to_string());
         let duration_secs = json
             .get("duration")
@@ -386,53 +436,85 @@ impl VideoManager {
             .and_then(|v| v.as_str())
             .map(|s| s.to_string());
 
-        let mut formats: Vec<VideoFormatOption> = vec![
-            VideoFormatOption {
-                format_id: "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best".to_string(),
-                label: "Best Quality (MP4)".to_string(),
-                ext: "mp4".to_string(),
-                resolution: "Best".to_string(),
-                filesize: None,
-                is_audio_only: false,
-                note: Some("Auto-merges highest video + audio".to_string()),
-            },
-            VideoFormatOption {
-                format_id: "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best[height<=1080]".to_string(),
-                label: "1080p Full HD (MP4)".to_string(),
-                ext: "mp4".to_string(),
-                resolution: "1080p".to_string(),
-                filesize: None,
-                is_audio_only: false,
-                note: Some("Recommended balanced quality".to_string()),
-            },
-            VideoFormatOption {
-                format_id: "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[height<=720]".to_string(),
-                label: "720p HD (MP4)".to_string(),
-                ext: "mp4".to_string(),
-                resolution: "720p".to_string(),
-                filesize: None,
-                is_audio_only: false,
-                note: None,
-            },
-            VideoFormatOption {
-                format_id: "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best[height<=480]".to_string(),
-                label: "480p SD (MP4)".to_string(),
-                ext: "mp4".to_string(),
-                resolution: "480p".to_string(),
-                filesize: None,
-                is_audio_only: false,
-                note: None,
-            },
-            VideoFormatOption {
-                format_id: "bestaudio[ext=m4a]/bestaudio".to_string(),
-                label: "Audio Only (M4A)".to_string(),
-                ext: "m4a".to_string(),
-                resolution: "Audio".to_string(),
-                filesize: None,
-                is_audio_only: true,
-                note: Some("No video track".to_string()),
-            },
-        ];
+        let mut formats: Vec<VideoFormatOption> = if is_instagram {
+            vec![
+                VideoFormatOption {
+                    format_id: "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best".to_string(),
+                    label: "Best MP4 (Video + Audio)".to_string(),
+                    ext: "mp4".to_string(),
+                    resolution: "Best".to_string(),
+                    filesize: None,
+                    is_audio_only: false,
+                    note: Some("Highest quality Reel with sound".to_string()),
+                },
+                VideoFormatOption {
+                    format_id: "bestaudio/best".to_string(),
+                    label: "Audio Only (MP3)".to_string(),
+                    ext: "mp3".to_string(),
+                    resolution: "Audio".to_string(),
+                    filesize: None,
+                    is_audio_only: true,
+                    note: Some("Extracts audio track as MP3".to_string()),
+                },
+            ]
+        } else {
+            vec![
+                VideoFormatOption {
+                    format_id: "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best".to_string(),
+                    label: "Best Quality (MP4)".to_string(),
+                    ext: "mp4".to_string(),
+                    resolution: "Best".to_string(),
+                    filesize: None,
+                    is_audio_only: false,
+                    note: Some("Auto-merges highest video + audio".to_string()),
+                },
+                VideoFormatOption {
+                    format_id: "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best[height<=1080]".to_string(),
+                    label: "1080p Full HD (MP4)".to_string(),
+                    ext: "mp4".to_string(),
+                    resolution: "1080p".to_string(),
+                    filesize: None,
+                    is_audio_only: false,
+                    note: Some("Recommended balanced quality".to_string()),
+                },
+                VideoFormatOption {
+                    format_id: "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[height<=720]".to_string(),
+                    label: "720p HD (MP4)".to_string(),
+                    ext: "mp4".to_string(),
+                    resolution: "720p".to_string(),
+                    filesize: None,
+                    is_audio_only: false,
+                    note: None,
+                },
+                VideoFormatOption {
+                    format_id: "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best[height<=480]".to_string(),
+                    label: "480p SD (MP4)".to_string(),
+                    ext: "mp4".to_string(),
+                    resolution: "480p".to_string(),
+                    filesize: None,
+                    is_audio_only: false,
+                    note: None,
+                },
+                VideoFormatOption {
+                    format_id: "bestaudio[ext=m4a]/bestaudio".to_string(),
+                    label: "Audio Only (M4A)".to_string(),
+                    ext: "m4a".to_string(),
+                    resolution: "Audio".to_string(),
+                    filesize: None,
+                    is_audio_only: true,
+                    note: Some("No video track".to_string()),
+                },
+                VideoFormatOption {
+                    format_id: "bestaudio/best".to_string(),
+                    label: "Audio Only (MP3)".to_string(),
+                    ext: "mp3".to_string(),
+                    resolution: "Audio".to_string(),
+                    filesize: None,
+                    is_audio_only: true,
+                    note: Some("Extracts audio track as MP3".to_string()),
+                },
+            ]
+        };
 
         // Append top distinct real formats exposed by yt-dlp
         if let Some(arr) = json.get("formats").and_then(|v| v.as_array()) {
@@ -499,11 +581,25 @@ impl VideoManager {
             format!("{safe_title}.{ext}")
         };
 
+        let category = input
+            .category
+            .filter(|c| !c.trim().is_empty())
+            .unwrap_or_else(|| {
+                if input.url.to_lowercase().contains("instagram.com") {
+                    "instagram".to_string()
+                } else {
+                    "videos".to_string()
+                }
+            });
+
+        let cookies_path = self.resolve_cookies_path(&input.url, input.cookies_path.as_deref());
+
         let meta_json = serde_json::json!({
             "kind": "video",
             "format_id": input.format_id,
             "ext": ext,
             "is_audio_only": input.is_audio_only,
+            "cookies_path": cookies_path,
         })
         .to_string();
 
@@ -513,7 +609,7 @@ impl VideoManager {
                 url: input.url.clone(),
                 filename: filename.clone(),
                 save_path: input.save_path.clone(),
-                category: "videos".to_string(),
+                category,
                 queue_id: input.queue_id.clone(),
                 max_connections: 1,
                 speed_limit_bps: Some(0),
@@ -524,8 +620,15 @@ impl VideoManager {
             })
             .map_err(|e| e.to_string())?;
 
-        self.spawn_video_process(bin, item.clone(), input.format_id, input.is_audio_only)
-            .await?;
+        self.spawn_video_process(
+            bin,
+            item.clone(),
+            input.format_id,
+            ext.to_string(),
+            input.is_audio_only,
+            cookies_path,
+        )
+        .await?;
 
         self.db
             .get_download(&item.id)
@@ -544,7 +647,7 @@ impl VideoManager {
             "yt-dlp was not found. Place yt-dlp.exe beside this app or install it to PATH.".to_string()
         })?;
 
-        let (format_id, is_audio_only) = item
+        let (format_id, ext, is_audio_only, stored_cookies) = item
             .extra_meta_json
             .as_deref()
             .and_then(|s| serde_json::from_str::<Value>(s).ok())
@@ -554,19 +657,29 @@ impl VideoManager {
                         .and_then(|x| x.as_str())
                         .unwrap_or("bestvideo[ext=mp4]+bestaudio[ext=m4a]/best")
                         .to_string(),
+                    v.get("ext")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("mp4")
+                        .to_string(),
                     v.get("is_audio_only")
                         .and_then(|x| x.as_bool())
                         .unwrap_or(false),
+                    v.get("cookies_path")
+                        .and_then(|x| x.as_str())
+                        .map(|s| s.to_string()),
                 )
             })
             .unwrap_or_else(|| {
                 (
                     "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best".to_string(),
+                    "mp4".to_string(),
                     false,
+                    None,
                 )
             });
 
-        self.spawn_video_process(bin, item, format_id, is_audio_only)
+        let cookies_path = self.resolve_cookies_path(&item.url, stored_cookies.as_deref());
+        self.spawn_video_process(bin, item, format_id, ext, is_audio_only, cookies_path)
             .await
     }
 
@@ -575,7 +688,9 @@ impl VideoManager {
         bin: String,
         item: DownloadItem,
         format_id: String,
+        ext: String,
         is_audio_only: bool,
+        cookies_path: Option<String>,
     ) -> Result<(), String> {
         let id = item.id.clone();
         let output_template = PathBuf::from(&item.save_path)
@@ -599,7 +714,16 @@ impl VideoManager {
             .arg(&output_template);
 
         if is_audio_only {
-            cmd.arg("--extract-audio").arg("--audio-format").arg("m4a");
+            let audio_fmt = if ext.eq_ignore_ascii_case("mp3") {
+                "mp3"
+            } else {
+                "m4a"
+            };
+            cmd.arg("--extract-audio").arg("--audio-format").arg(audio_fmt);
+        }
+
+        if let Some(cookies) = cookies_path {
+            cmd.arg("--cookies").arg(cookies);
         }
 
         if let Some(ffmpeg) = self.resolve_ffmpeg_path() {

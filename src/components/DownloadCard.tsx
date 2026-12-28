@@ -11,6 +11,7 @@ import {
   FolderOpen,
   Gauge,
   HardDrive,
+  Instagram,
   Magnet,
   Network,
   Pause,
@@ -60,6 +61,16 @@ const SPEED_PRESETS = [
 
 function FileBadge({ item }: { item: DownloadItem }) {
   const ext = getExtension(item.filename);
+  if (
+    item.category === "instagram" ||
+    item.url.toLowerCase().includes("instagram.com")
+  ) {
+    return (
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500/25 to-pink-500/20 text-fuchsia-600 ring-1 ring-inset ring-fuchsia-400/35 dark:text-fuchsia-300">
+        <Instagram className="h-5 w-5" />
+      </div>
+    );
+  }
   if (item.category === "videos" || ["mp4", "mkv", "webm", "mov", "m4a"].includes(ext)) {
     return (
       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500/25 to-fuchsia-500/20 text-violet-600 ring-1 ring-inset ring-violet-400/35 dark:text-violet-300">

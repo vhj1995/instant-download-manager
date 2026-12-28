@@ -4,23 +4,83 @@ const DEFAULT_CONFIG = {
   token: "",
 };
 
+const CONTEXT_MENU_ID = "download-with-idm-free";
+
+// In-memory config cache so downloads.onCreated can pause synchronously with zero async delay
+let cachedConfig = { ...DEFAULT_CONFIG };
+const bypassingIds = new Set();
+
+function hydrateConfig() {
+  chrome.storage.local.get(["enabled", "port", "token"], (stored) => {
+    void chrome.runtime.lastError;
+    cachedConfig = {
+      enabled: stored?.enabled !== false,
+      port: Number(stored?.port) || DEFAULT_CONFIG.port,
+      token: typeof stored?.token === "string" ? stored.token.trim() : "",
+    };
+  });
+}
+
+hydrateConfig();
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  if (changes.enabled) cachedConfig.enabled = changes.enabled.newValue !== false;
+  if (changes.port) cachedConfig.port = Number(changes.port.newValue) || DEFAULT_CONFIG.port;
+  if (changes.token) {
+    cachedConfig.token =
+      typeof changes.token.newValue === "string" ? changes.token.newValue.trim() : "";
+  }
+});
+
 async function getConfig() {
   const stored = await chrome.storage.local.get(["enabled", "port", "token"]);
-  return {
+  cachedConfig = {
     enabled: stored.enabled !== false,
     port: Number(stored.port) || DEFAULT_CONFIG.port,
     token: typeof stored.token === "string" ? stored.token.trim() : "",
   };
+  return cachedConfig;
 }
 
-async function getCookiesHeader(url) {
-  try {
-    const cookies = await chrome.cookies.getAll({ url });
-    if (!cookies || cookies.length === 0) return "";
-    return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
-  } catch {
-    return "";
-  }
+function registerContextMenu() {
+  chrome.contextMenus.removeAll(() => {
+    void chrome.runtime.lastError;
+    chrome.contextMenus.create(
+      {
+        id: CONTEXT_MENU_ID,
+        title: "Download with IDM Free",
+        contexts: ["link", "video", "audio", "image"],
+      },
+      () => {
+        void chrome.runtime.lastError;
+      }
+    );
+  });
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  hydrateConfig();
+  registerContextMenu();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  hydrateConfig();
+  registerContextMenu();
+});
+
+function showNotification(title, message) {
+  chrome.notifications.create(
+    {
+      type: "basic",
+      iconUrl: "icons/icon-128.png",
+      title,
+      message,
+    },
+    () => {
+      void chrome.runtime.lastError;
+    }
+  );
 }
 
 function shouldSkipUrl(url) {
@@ -51,7 +111,17 @@ function shouldSkipUrl(url) {
   return false;
 }
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 4000) {
+async function getCookiesHeader(url) {
+  try {
+    const cookies = await chrome.cookies.getAll({ url });
+    if (!cookies || cookies.length === 0) return "";
+    return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+  } catch {
+    return "";
+  }
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 1500) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -61,7 +131,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 4000) {
   }
 }
 
-async function sendToDesktopApp(payload) {
+async function sendToDesktopApp(payload, timeoutMs = 1500) {
   const config = await getConfig();
   if (!config.token) {
     return { ok: false, error: "Shared token not configured in extension popup." };
@@ -78,7 +148,7 @@ async function sendToDesktopApp(payload) {
       },
       body: JSON.stringify(payload),
     },
-    4500
+    timeoutMs
   );
 
   if (!resp.ok) {
@@ -90,71 +160,145 @@ async function sendToDesktopApp(payload) {
   return { ok: true, data };
 }
 
-chrome.downloads.onCreated.addListener(async (item) => {
-  const config = await getConfig();
-  if (!config.enabled || !config.token) return;
+function resumeNativeDownload(downloadId) {
+  bypassingIds.add(downloadId);
+  chrome.downloads.resume(downloadId, () => {
+    void chrome.runtime.lastError;
+    setTimeout(() => bypassingIds.delete(downloadId), 5000);
+  });
+}
+
+function cancelAndEraseNativeDownload(downloadId) {
+  chrome.downloads.cancel(downloadId, () => {
+    void chrome.runtime.lastError;
+    chrome.downloads.erase({ id: downloadId }, () => {
+      void chrome.runtime.lastError;
+    });
+  });
+}
+
+chrome.downloads.onCreated.addListener((item) => {
+  if (bypassingIds.has(item.id)) return;
+  if (!cachedConfig.enabled || !cachedConfig.token) return;
 
   const url = item.finalUrl || item.url || "";
   if (shouldSkipUrl(url)) return;
 
-  // Extract base filename from path if Chrome already knows it
-  let filename = "";
-  if (item.filename) {
-    const parts = item.filename.split(/[\\/]/);
-    filename = parts[parts.length - 1] || "";
+  // Pause IMMEDIATELY (synchronously before any async work) so Chrome/Edge stops downloading
+  // while we hand off to the desktop app within 1.5s.
+  chrome.downloads.pause(item.id, () => {
+    void chrome.runtime.lastError;
+  });
+
+  (async () => {
+    let filename = "";
+    if (item.filename) {
+      const parts = item.filename.split(/[\\/]/);
+      filename = parts[parts.length - 1] || "";
+    }
+
+    const cookies = await getCookiesHeader(url);
+    const referrer = item.referrer || "";
+
+    try {
+      const result = await sendToDesktopApp(
+        {
+          url,
+          filename: filename || undefined,
+          referrer: referrer || undefined,
+          cookies: cookies || undefined,
+          headers: {
+            "User-Agent": navigator.userAgent,
+          },
+          start_immediately: true,
+        },
+        1500
+      );
+
+      if (result.ok) {
+        cancelAndEraseNativeDownload(item.id);
+      } else {
+        // Bridge rejected or token mismatch — resume native browser download cleanly
+        resumeNativeDownload(item.id);
+      }
+    } catch {
+      // Desktop app is offline or timed out — fall back gracefully to browser download
+      resumeNativeDownload(item.id);
+    }
+  })();
+});
+
+// Right-click context menu: "Download with IDM Free"
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId !== CONTEXT_MENU_ID) return;
+
+  const url = (info.linkUrl || info.srcUrl || info.pageUrl || "").trim();
+  if (!url || (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("magnet:"))) {
+    showNotification("Instant Download Manager Free", "No supported link or media URL found.");
+    return;
   }
 
-  const cookies = await getCookiesHeader(url);
-  const referrer = item.referrer || "";
+  const cookies = url.startsWith("http") ? await getCookiesHeader(url) : "";
+  const referrer = info.pageUrl || tab?.url || "";
 
   try {
-    const result = await sendToDesktopApp({
-      url,
-      filename: filename || undefined,
-      referrer: referrer || undefined,
-      cookies: cookies || undefined,
-      headers: {
-        "User-Agent": navigator.userAgent,
+    const res = await sendToDesktopApp(
+      {
+        url,
+        referrer: referrer || undefined,
+        cookies: cookies || undefined,
+        headers: { "User-Agent": navigator.userAgent },
+        start_immediately: true,
       },
-      start_immediately: true,
-    });
+      2500
+    );
 
-    if (result.ok) {
-      // Cancel browser's native download ONLY after the desktop app confirmed receipt
-      chrome.downloads.cancel(item.id, () => {
-        void chrome.runtime.lastError;
-        chrome.downloads.erase({ id: item.id }, () => {
-          void chrome.runtime.lastError;
-        });
-      });
+    if (res.ok) {
+      showNotification(
+        "Sent to Instant Download Manager Free",
+        res.data?.filename ? `Queued: ${res.data.filename}` : "Download sent to desktop app."
+      );
+    } else {
+      showNotification(
+        "Could not send download",
+        res.error || "Check that the desktop app is running and the token matches."
+      );
     }
   } catch {
-    // Desktop app is offline — gracefully allow browser's native download to continue
+    showNotification(
+      "App Offline",
+      "Start Instant Download Manager Free to download this link."
+    );
   }
 });
 
+async function checkBridgeHealth() {
+  const config = await getConfig();
+  const start = Date.now();
+  try {
+    const resp = await fetchWithTimeout(
+      `http://127.0.0.1:${config.port}/health`,
+      { method: "GET" },
+      1500
+    );
+    const data = await resp.json().catch(() => ({}));
+    const latencyMs = Date.now() - start;
+    const online = resp.ok && data.ok === true;
+    chrome.action.setBadgeText({ text: online ? "" : "OFF" });
+    if (!online) {
+      chrome.action.setBadgeBackgroundColor({ color: "#e11d48" });
+    }
+    return { online, hasToken: Boolean(config.token), latencyMs, data };
+  } catch {
+    chrome.action.setBadgeText({ text: "OFF" });
+    chrome.action.setBadgeBackgroundColor({ color: "#e11d48" });
+    return { online: false, hasToken: Boolean(config.token), latencyMs: null };
+  }
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message?.type === "CHECK_HEALTH") {
-    getConfig().then(async (config) => {
-      try {
-        const resp = await fetchWithTimeout(
-          `http://127.0.0.1:${config.port}/health`,
-          { method: "GET" },
-          2500
-        );
-        const data = await resp.json().catch(() => ({}));
-        const online = resp.ok && data.ok === true;
-        chrome.action.setBadgeText({ text: online ? "" : "OFF" });
-        if (!online) {
-          chrome.action.setBadgeBackgroundColor({ color: "#e11d48" });
-        }
-        sendResponse({ online, hasToken: Boolean(config.token), data });
-      } catch {
-        chrome.action.setBadgeText({ text: "OFF" });
-        chrome.action.setBadgeBackgroundColor({ color: "#e11d48" });
-        sendResponse({ online: false, hasToken: Boolean(config.token) });
-      }
-    });
+  if (message?.type === "CHECK_HEALTH" || message?.type === "TEST_CONNECTION") {
+    checkBridgeHealth().then(sendResponse);
     return true;
   }
 
@@ -166,12 +310,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return;
       }
       const cookies = url.startsWith("http") ? await getCookiesHeader(url) : "";
-      const res = await sendToDesktopApp({
-        url,
-        cookies: cookies || undefined,
-        headers: { "User-Agent": navigator.userAgent },
-        start_immediately: true,
-      });
+      const res = await sendToDesktopApp(
+        {
+          url,
+          cookies: cookies || undefined,
+          headers: { "User-Agent": navigator.userAgent },
+          start_immediately: true,
+        },
+        2500
+      );
       sendResponse(res);
     })().catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;

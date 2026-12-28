@@ -204,7 +204,7 @@ export function SettingsModal({
               Settings
             </h2>
             <p className="text-[11.5px] text-[var(--text-muted)]">
-              Instant Download Manager Free · v{appInfo?.version ?? "0.5.0"}
+              Instant Download Manager Free · v{appInfo?.version ?? "0.6.0"}
             </p>
           </div>
           <button

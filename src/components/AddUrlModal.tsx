@@ -331,7 +331,7 @@ export function AddUrlModal({
                 {detectedVideo
                   ? "Powered by yt-dlp — fetch formats & pick resolution"
                   : detectedTorrent
-                    ? "Powered by librqbit — select files & seeding preference"
+                    ? "Select files & seeding preference before downloading"
                     : "Multi-threaded HTTP/HTTPS download with Range resume"}
               </p>
             </div>

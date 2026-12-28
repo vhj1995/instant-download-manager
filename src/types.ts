@@ -6,13 +6,14 @@ export type DownloadStatus =
   | "error"
   | "seeding";
 
-export type DownloadCategory = "general" | "videos" | "torrents";
+export type DownloadCategory = "general" | "videos" | "torrents" | "instagram";
 
 export type SidebarSection =
   | "all"
   | "active"
   | "completed"
   | "videos"
+  | "instagram"
   | "torrents"
   | "queues";
 
@@ -177,6 +178,8 @@ export interface StartVideoDownloadInput {
   save_path: string;
   queue_id: string | null;
   is_audio_only: boolean;
+  category?: string;
+  cookies_path?: string | null;
 }
 
 // Phase 3: Torrents (librqbit)
