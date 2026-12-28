@@ -354,7 +354,9 @@ async fn handle_connection(
             }
         };
 
-        // Notify the UI immediately and kick off downloading asynchronously so we return 200 OK in <5ms
+        // Bring downloader window to front and notify the UI immediately,
+        // then kick off downloading asynchronously so we return 200 OK in <5ms
+        crate::tray::show_main_window(&app);
         let _ = app.emit("download-created", &created);
 
         if start_now {

@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Clapperboard,
   ClipboardPaste,
   Download,
   Film,
   FolderOpen,
-  Instagram,
   KeyRound,
   Loader2,
   Trash2,
@@ -104,13 +104,11 @@ export function InstagramReelsView({
   const handleFetchReel = async () => {
     const trimmed = url.trim();
     if (!trimmed) {
-      setError("Paste an Instagram Reel or Post URL first.");
+      setError("Paste a Reel or post URL first.");
       return;
     }
     if (!isInstagramReelUrl(trimmed)) {
-      setError(
-        "Enter a valid Instagram link (instagram.com/reel/..., /reels/..., or /p/...)."
-      );
+      setError("Enter a valid Reel or post link (/reel/..., /reels/..., or /p/...).");
       return;
     }
     if (!ytdlpAvailable) {
@@ -153,7 +151,7 @@ export function InstagramReelsView({
     try {
       await onStartReel({
         url: metadata.url,
-        title: metadata.title || "Instagram Reel",
+        title: metadata.title || "Reel Download",
         format_id: chosen.format_id,
         ext: chosen.ext,
         save_path: defaultSavePath,
@@ -184,10 +182,10 @@ export function InstagramReelsView({
       <div className="flex flex-wrap items-end justify-between gap-2 px-1.5 pt-0.5">
         <div>
           <h1 className="text-[16px] font-semibold tracking-tight text-[var(--text-primary)]">
-            Instagram Reels
+            Reels Downloader
           </h1>
           <p className="text-[11.5px] text-[var(--text-muted)]">
-            Download public or authorized Instagram Reels, posts & MP3 audio tracks
+            Save short-form reels, clips & MP3 audio tracks you own or have permission to download
           </p>
         </div>
         <button
@@ -204,7 +202,7 @@ export function InstagramReelsView({
       <div className="glass-card flex flex-col gap-3 rounded-2xl p-4">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[240px] flex-1">
-            <Instagram className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fuchsia-500 dark:text-fuchsia-300" />
+            <Clapperboard className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fuchsia-500 dark:text-fuchsia-300" />
             <input
               type="text"
               value={url}
@@ -215,7 +213,7 @@ export function InstagramReelsView({
               onKeyDown={(e) => {
                 if (e.key === "Enter") handleFetchReel();
               }}
-              placeholder="https://www.instagram.com/reel/..."
+              placeholder="Paste reel or post URL (https://.../reel/...)"
               className="glass-input w-full rounded-xl py-2.5 pl-9 pr-3 text-[12.5px] placeholder:text-[var(--text-muted)]"
             />
           </div>
@@ -288,7 +286,7 @@ export function InstagramReelsView({
         {!ytdlpAvailable && (
           <div className="flex items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-3 py-2 text-[12px] ring-1 ring-inset ring-amber-400/35">
             <span className="text-amber-800 dark:text-amber-200">
-              Video engine (<strong>yt-dlp</strong>) is required to fetch Instagram Reels.
+              Video engine (<strong>yt-dlp</strong>) is required to fetch Reels.
             </span>
             <button
               type="button"
@@ -319,7 +317,7 @@ export function InstagramReelsView({
             />
           ) : (
             <div className="flex h-44 w-full shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500/20 to-purple-500/20 text-fuchsia-400 sm:w-32">
-              <Instagram className="h-10 w-10" />
+              <Clapperboard className="h-10 w-10" />
             </div>
           )}
 
@@ -391,10 +389,10 @@ export function InstagramReelsView({
       {reels.length === 0 && !metadata ? (
         <div className="glass-card flex flex-col items-center justify-center rounded-2xl p-10 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-fuchsia-500/15 text-fuchsia-500 dark:text-fuchsia-300">
-            <Instagram className="h-6 w-6" />
+            <Clapperboard className="h-6 w-6" />
           </div>
           <h3 className="mt-3 text-[14px] font-semibold text-[var(--text-primary)]">
-            No Instagram Reels yet
+            No Reels yet
           </h3>
           <p className="mt-1 max-w-sm text-[12px] text-[var(--text-muted)]">
             Paste any <code className="font-mono">/reel/</code>,{" "}

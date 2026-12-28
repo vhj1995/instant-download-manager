@@ -1,9 +1,9 @@
 import {
   Activity,
   CheckCircle2,
+  Clapperboard,
   Database,
   Film,
-  Instagram,
   Layers,
   ListOrdered,
   Magnet,
@@ -34,7 +34,7 @@ const NAV_ITEMS: {
   { id: "active", label: "Active", icon: Activity, accent: "text-emerald-500 dark:text-emerald-400" },
   { id: "completed", label: "Completed", icon: CheckCircle2, accent: "text-teal-500 dark:text-teal-300" },
   { id: "videos", label: "Videos", icon: Film, accent: "text-violet-500 dark:text-violet-400" },
-  { id: "instagram", label: "Instagram Reels", icon: Instagram, accent: "text-fuchsia-500 dark:text-fuchsia-400" },
+  { id: "instagram", label: "Reels", icon: Clapperboard, accent: "text-fuchsia-500 dark:text-fuchsia-400" },
   { id: "torrents", label: "Torrents", icon: Magnet, accent: "text-amber-500 dark:text-amber-400" },
   { id: "queues", label: "Queues", icon: ListOrdered, accent: "text-indigo-500 dark:text-indigo-400" },
 ];

@@ -127,8 +127,17 @@ pub fn setup_tray(
 
 pub fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        let was_on_top = window.is_always_on_top().unwrap_or(false);
         let _ = window.unminimize();
         let _ = window.show();
+        // Briefly toggle always-on-top so Windows brings the window above
+        // foreground apps (such as a browser) when restored from background.
+        if !was_on_top {
+            let _ = window.set_always_on_top(true);
+        }
         let _ = window.set_focus();
+        if !was_on_top {
+            let _ = window.set_always_on_top(false);
+        }
     }
 }

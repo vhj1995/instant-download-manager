@@ -32,8 +32,8 @@ export function SegmentedProgressBar({
   return (
     <div className="relative w-full">
       <div
-        className={`progress-track flex w-full items-center gap-[3px] rounded-full bg-[var(--track-bg)] p-[2px] ring-1 ring-inset ring-black/5 dark:ring-white/10 ${
-          compact ? "h-2.5" : "h-3"
+        className={`progress-track flex w-full items-center gap-[3px] rounded-none bg-[var(--track-bg)] p-[2px] ring-1 ring-inset ring-black/5 dark:ring-white/10 ${
+          compact ? "h-4" : "h-[18px]"
         }`}
       >
         {safeSegments.map((seg) => {
@@ -56,10 +56,10 @@ export function SegmentedProgressBar({
               key={seg.index}
               onMouseEnter={() => setHovered(seg)}
               onMouseLeave={() => setHovered(null)}
-              className="progress-seg-bg relative h-full flex-1 overflow-hidden rounded-full bg-black/5 dark:bg-white/[0.06] cursor-pointer"
+              className="progress-seg-bg relative h-full flex-1 overflow-hidden rounded-none bg-black/5 dark:bg-white/[0.06] cursor-pointer"
             >
               <div
-                className={`progress-fill-bar relative h-full rounded-full transition-[width] duration-200 ease-linear ${fillClass}`}
+                className={`progress-fill-bar relative h-full rounded-none transition-[width] duration-200 ease-linear ${fillClass}`}
                 style={{ width: `${pct}%` }}
               >
                 {isActive && pct > 8 && (

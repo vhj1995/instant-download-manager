@@ -100,7 +100,7 @@ export const api = {
     if (isTauri()) return invoke<AppInfo>("get_app_info");
     return {
       name: "Instant Download Manager Free",
-      version: "0.6.0",
+      version: "0.7.2",
       db_path: "%APPDATA%\\com.instantdownloadmanager.free\\instant_dm.db",
       portable_mode: false,
       default_downloads_dir: "C:\\Downloads",

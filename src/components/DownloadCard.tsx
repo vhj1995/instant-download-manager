@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
+  Clapperboard,
   ExternalLink,
   FileArchive,
   FileCode2,
@@ -11,7 +12,6 @@ import {
   FolderOpen,
   Gauge,
   HardDrive,
-  Instagram,
   Magnet,
   Network,
   Pause,
@@ -67,7 +67,7 @@ function FileBadge({ item }: { item: DownloadItem }) {
   ) {
     return (
       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500/25 to-pink-500/20 text-fuchsia-600 ring-1 ring-inset ring-fuchsia-400/35 dark:text-fuchsia-300">
-        <Instagram className="h-5 w-5" />
+        <Clapperboard className="h-5 w-5" />
       </div>
     );
   }

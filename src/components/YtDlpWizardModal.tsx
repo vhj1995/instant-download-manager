@@ -304,9 +304,9 @@ export function YtDlpWizardModal({
                             : ""}
                       </span>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-black/15 dark:bg-white/10">
+                    <div className="progress-track h-[18px] w-full overflow-hidden rounded-none bg-[var(--track-bg)] p-[2px] ring-1 ring-inset ring-black/5 dark:ring-white/10">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-500 transition-all duration-150"
+                        className="progress-fill-active h-full rounded-none bg-gradient-to-r from-violet-400 to-fuchsia-500 transition-all duration-150"
                         style={{
                           width: `${Math.max(4, Math.min(100, progress.percent || (progress.stage === "verifying" ? 100 : 10)))}%`,
                         }}

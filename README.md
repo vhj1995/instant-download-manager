@@ -1,6 +1,6 @@
 # Instant Download Manager Free
 
-A fast, lightweight Windows 11/10 Download Manager inspired by Mister Download Manager, built with **Tauri v2 (Rust)**, **React + TypeScript + Tailwind CSS**, and **local SQLite** (`rusqlite`, portable-friendly). Features **6 selectable full-app themes** (defaulting to **Liquid Glass** over native **Mica/Acrylic vibrancy**), **IDM-style pop-out progress windows**, **pre-download Torrent file-selection wizard**, **`yt-dlp` setup wizard**, and a **Chrome/Edge extension**.
+A fast, lightweight Windows 11/10 Download Manager inspired by Mister Download Manager, built with **Tauri v2 (Rust)**, **React + TypeScript + Tailwind CSS**, and **local SQLite** (`rusqlite`, portable-friendly). Features **single-instance launch**, **6 selectable full-app themes** (defaulting to **Liquid Glass** over native **Mica/Acrylic vibrancy**), **IDM-style pop-out progress windows**, **pre-download Torrent file-selection wizard**, **Reels Downloader**, **`yt-dlp` setup wizard**, and a **Chrome/Edge extension**.
 
 ## Screenshots
 
@@ -8,7 +8,7 @@ A fast, lightweight Windows 11/10 Download Manager inspired by Mister Download M
 | --- | --- |
 | ![Liquid Glass Main Window](docs/screenshots/liquid-glass.png) | ![Crystal Glass Theme Selector](docs/screenshots/crystal-glass-themes.png) |
 
-## Current Status: All 7 Phases Complete (`v0.6.0`)
+## Current Status: All 8 Phases Complete (`v0.7.2`)
 - **Phase 1 — UI, Vibrancy & SQLite:** Frameless transparent window with Mica (Acrylic fallback), adaptive Light/Dark Liquid Glass UI, segmented progress bars, and portable-friendly SQLite (`downloads`, `queues`, `settings`). Place an empty `portable.flag` beside the `.exe` to store data in `./data/instant_dm.db`.
 - **Phase 2 — Multi-Threaded HTTP Engine, Limiter, Queues & Tray:** 1–16 parallel Range streams (`reqwest` + `tokio`) with single-stream fallback, resumable chunk offsets across restarts, exponential backoff retry, throttled 250ms events, token-bucket global/queue/per-file speed limiters, scheduled queues, toggleable clipboard monitor, system tray, and native toast notifications.
 - **Phase 3 — Video (`yt-dlp`), Torrents (`librqbit`) & Browser Extension:**
@@ -39,12 +39,19 @@ A fast, lightweight Windows 11/10 Download Manager inspired by Mister Download M
   - **Dynamic native vibrancy:** Rust enables Mica/Acrylic for **Liquid Glass**, **Modern Fluent**, and **Crystal Glass** (Acrylic), and clears vibrancy for opaque retro themes (**Luna Blue**, **Retro 98**, **Amped Retro**) with per-window deduplication.
   - **Pre-download Torrent & Magnet Setup Wizard** (`src/components/TorrentWizardModal.tsx`): Intercepts `.torrent` files and `magnet:` links (from Add URL, Clipboard Toast, Torrents tab, and browser extension) to fetch metadata via `librqbit` (`list_only: true`, with Cancel & 60s timeout), show a scrollable file checklist with live **Total Selected Size**, Select All / Deselect All, save folder picker, and **Disable seeding after download completes** — downloading **only** the checked files via `only_files`.
   - **Tray restore refinement:** Left-click/double-click tray icon or **Show** calls `unminimize()`, `show()`, and `set_focus()`.
-- **Phase 7 (`v0.6.0`) — Extension Interception Fix, Context Menu, Clipboard Fix, UI Cleanup & Instagram Reels:**
+- **Phase 7 (`v0.6.0`) — Extension Interception Fix, Context Menu, Clipboard Fix, UI Cleanup & Reels Downloader:**
   - **Reliable Chrome/Edge interception:** Extension caches config in memory to pause native downloads synchronously on `onCreated` (stopping the browser download bubble immediately), forwards with a `1.5s` timeout to the async localhost bridge (`200 OK` immediately), cancels & erases on success, and gracefully resumes if the desktop app is offline. Added **Test Connection** button with latency display.
   - **Right-click context menu:** Added `"Download with IDM Free"` for links, videos, audio, and images in Chrome/Edge, forwarding cookies/referrer with notification confirmation.
-  - **Rock-solid clipboard watcher:** Polls every `600ms` (even while minimized to tray), silently retries locked Windows clipboard states, deduplicates consecutive copies, matches direct files, `magnet:` links, video sites, and **Instagram Reels** (auto-routing Reels straight to the Instagram Reels tab and restoring the window).
+  - **Rock-solid clipboard watcher:** Polls every `600ms` (even while minimized to tray), silently retries locked Windows clipboard states, deduplicates consecutive copies, matches direct files, `magnet:` links, video sites, and **Reels** links (auto-routing straight to the **Reels** tab and restoring the window).
   - **Clean user-facing copy:** Removed internal engine references (`Rust`, `librqbit`, `Tauri`) from visible UI labels.
-  - **Dedicated Instagram Reels tab** (`src/components/InstagramReelsView.tsx`): Accepts `/reel/`, `/reels/`, and `/p/` links with Paste/Fetch, thumbnail/caption/duration/author preview, MP4 & MP3 quality selector, optional `cookies.txt` picker (for private/rate-limited Reels), and automatic `yt-dlp` Setup Wizard prompt if missing.
+  - **Dedicated Reels Downloader tab** (`src/components/InstagramReelsView.tsx`): Accepts `/reel/`, `/reels/`, and `/p/` short-form media links with Paste/Fetch, thumbnail/caption/duration/author preview, MP4 & MP3 quality selector, optional `cookies.txt` picker (for authorized/private or rate-limited links), and automatic `yt-dlp` Setup Wizard prompt if missing.
+- **Phase 8 (`v0.7.2`) — Single Instance, Foreground Focus, Windows-Style Progress Bars & Brand-Neutral Reels UI:**
+  - **Single-instance enforcement:** Powered by `tauri-plugin-single-instance` (registered first in `src-tauri/src/lib.rs`) so only one copy of the app can run; launching a second instance exits immediately and focuses the existing window (unless `--minimized` is passed).
+  - **Bring downloader window to front:** Starting a download from the clipboard link grabber or browser extension reliably brings the main window to the front (unminimizing, showing, and briefly toggling `always_on_top` around `set_focus()` to bypass Windows foreground lock restrictions) and switches to **All** if the newly created download would be hidden by the active tab.
+  - **Windows-style progress bars:** Increased progress bar height to `18px` (`16px` compact) to match Windows' file-copy dialog progress bar and removed rounded corners by default (`rounded-none`) so only themes that explicitly style progress bar radii (**Crystal Glass**, **Luna Blue**, **Retro 98**, **Amped Retro**) round them — applied to both transfer bars (`SegmentedProgressBar`) and the `yt-dlp` Setup Wizard progress bar.
+  - **Brand-neutral Reels UI:** Renamed sidebar and view copy to **Reels / Reels Downloader** using a generic clapperboard icon and responsible-use subtitle.
+
+> **Responsible Use Note:** Download only content you own, have created, or have explicit permission from the copyright holder to save, and respect each platform's Terms of Service.
 
 ## Prerequisites (Windows)
 - **Node.js LTS** (`v26.15.1` installed to `%LOCALAPPDATA%\Programs\nodejs`)
@@ -72,8 +79,8 @@ See [browser-extension/README.md](browser-extension/README.md) to load the unpac
 
 ## Automated GitHub Builds
 This repo includes [`.github/workflows/build.yml`](.github/workflows/build.yml):
-- **Every push to `main`/`master` (or manual run):** Automatically builds on `windows-latest`, uploads downloadable **Actions Artifacts** (retained 30 days), AND creates or updates the GitHub **Release** tagged and named with the app version from `src-tauri/tauri.conf.json` (e.g., `v0.6.0`) containing all four files: portable `.zip` (with `portable.flag`), NSIS setup `.exe`, `.msi` installer, and `browser-extension.zip`.
-- **Version tags (e.g., `git tag v0.4.0 && git push --tags`):** Automatically publishes a versioned GitHub Release named after the tag with auto-generated notes.
+- **Every push to `main`/`master` (or manual run):** Automatically builds on `windows-latest`, uploads downloadable **Actions Artifacts** (retained 30 days), AND creates or updates the GitHub **Release** tagged and named with the app version from `src-tauri/tauri.conf.json` (e.g., `v0.7.2`) containing all four files: portable `.zip` (with `portable.flag`), NSIS setup `.exe`, `.msi` installer, and `browser-extension.zip`.
+- **Version tags (e.g., `git tag v0.7.2 && git push --tags`):** Automatically publishes a versioned GitHub Release named after the tag with auto-generated notes.
 
 ## License
 Licensed under the [MIT License](LICENSE).

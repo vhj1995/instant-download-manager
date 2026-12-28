@@ -1,6 +1,6 @@
 [package]
 name = "instant-download-manager-free"
-version = "0.6.0"
+version = "0.7.2"
 license = "MIT"
 description = "Instant Download Manager Free — Fast, lightweight Windows download manager"
 authors = ["Instant Download Manager Free"]
@@ -15,6 +15,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-clipboard-manager = "2"

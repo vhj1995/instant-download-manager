@@ -47,8 +47,8 @@ const SECTION_TITLES: Record<SidebarSection, { title: string; subtitle: string }
     subtitle: "Video & audio stream downloads",
   },
   instagram: {
-    title: "Instagram Reels",
-    subtitle: "Download Instagram Reels, posts & MP3 audio tracks",
+    title: "Reels Downloader",
+    subtitle: "Save short-form reels, clips & MP3 audio tracks you have permission to download",
   },
   torrents: {
     title: "Torrents",
@@ -212,6 +212,19 @@ export function App() {
 
     api.onDownloadCreated((created) => {
       setDownloads((prev) => [created, ...prev.filter((d) => d.id !== created.id)]);
+      setActiveSection((prev) => {
+        if (prev === "all" || prev === "active") return prev;
+        if (prev === "videos" && created.category === "videos") return prev;
+        if (
+          prev === "instagram" &&
+          (created.category === "instagram" ||
+            created.url.toLowerCase().includes("instagram.com"))
+        ) {
+          return prev;
+        }
+        if (prev === "torrents" && created.category === "torrents") return prev;
+        return "all";
+      });
     }).then((fn) => {
       unlistenCreated = fn;
     });
